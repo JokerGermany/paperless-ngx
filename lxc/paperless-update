@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# Aktualisiert Paperless-ngx im LXC der Proxmox-Community-Scripts samt Löschberechtigungen
+#
+#   paperless-update             aktualisieren, wenn das passende Paket schon da ist
+#   paperless-update --pruefen   nur nachsehen, nichts ändern
+#   paperless-update --entfernen [--mit-rechten]   Löschberechtigungen entfernen
+set -euo pipefail
+
+PAKETE="${PAKETE_URL:-https://github.com/JokerGermany/paperless-ngx}"
+PAPERLESS="${PAPERLESS_URL:-https://github.com/paperless-ngx/paperless-ngx}"
+UPDATE="${UPDATE_BEFEHL:-/usr/bin/update}"
+APP=/opt/paperless
+ABLAGE=/opt/paperless_loeschberechtigungen
+
+abbruch() {
+  echo "FEHLER: $*" >&2
+  exit 1
+}
+installiert() { sed -n 's/^__version__.*(\(.*\)).*/\1/p' "$APP/src/paperless/version.py" | tr -d ' ' | tr ',' '.'; }
+eingespielt() { [[ -e "$APP/src/documents/migrations/0032_workflowaction_assign_delete_groups_and_more.py" ]]; }
+name() { echo "paperless-$1-loeschberechtigungen"; }
+adresse() { echo "$PAKETE/releases/download/paket-v$1/$(name "$1").tar.gz"; }
+
+# 0 = Paket vorhanden, 1 = noch nicht; bei Netzfehlern Abbruch
+vorhanden() {
+  local status
+  status="$(curl -sSL --retry 3 -o /dev/null -w '%{http_code}' "$(adresse "$1").sha256")" ||
+    abbruch "GitHub ist nicht erreichbar. Nichts geändert."
+  case "$status" in
+  200) return 0 ;;
+  404) return 1 ;;
+  *) abbruch "GitHub antwortet mit Status $status. Nichts geändert." ;;
+  esac
+}
+
+# Lädt und prüft das Paket, bevor irgendetwas an Paperless geändert wird
+holen() {
+  local ziel="$ABLAGE/$1" datei
+  datei="$(name "$1").tar.gz"
+  [[ ! -d "$ziel" ]] || return 0
+  echo "Lade Paket für $1 ..."
+  mkdir -p "$ABLAGE"
+  # Erst nach bestandener Prüfung unter dem endgültigen Namen ablegen
+  TEMP="$(mktemp -d "$ABLAGE/laden.XXXXXX")"
+  trap 'find "$TEMP" -delete 2>/dev/null || true' EXIT
+  { cd "$TEMP" &&
+    curl -fsSL --retry 3 -o "$datei" "$(adresse "$1")" &&
+    curl -fsSL --retry 3 -o "$datei.sha256" "$(adresse "$1").sha256" &&
+    sha256sum --quiet -c "$datei.sha256" &&
+    tar xzf "$datei" &&
+    cd / &&
+    mv "$TEMP" "$ziel"; } || abbruch "Das Paket für $1 ließ sich nicht laden. An Paperless wurde nichts geändert."
+}
+einspielen() {
+  holen "$1"
+  "$ABLAGE/$1/$(name "$1")/install.sh"
+}
+
+[[ $EUID -eq 0 ]] || abbruch "Bitte als root im Paperless-LXC ausführen."
+[[ -f "$APP/src/paperless/version.py" ]] || abbruch "Keine Paperless-Installation unter $APP gefunden."
+ALT="$(installiert)"
+
+case "$*" in
+"" | "--pruefen") ;;
+"--entfernen" | "--entfernen --mit-rechten")
+  holen "$ALT"
+  exec "$ABLAGE/$ALT/$(name "$ALT")/install.sh" "$@"
+  ;;
+*) abbruch "Aufruf: $0 [--pruefen | --entfernen [--mit-rechten]]" ;;
+esac
+
+NEU="$(curl -fsSL --retry 3 -o /dev/null -w '%{url_effective}' "$PAPERLESS/releases/latest")" ||
+  abbruch "GitHub ist nicht erreichbar. Nichts geändert."
+NEU="${NEU##*/v}"
+[[ "$NEU" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || abbruch "Die neueste Version ließ sich nicht ermitteln."
+
+echo "Installiert:          $ALT ($(eingespielt && echo mit || echo ohne) Löschberechtigungen)"
+echo "Neueste Version:      $NEU"
+if vorhanden "$NEU"; then
+  echo "Paket für $NEU:      vorhanden"
+else
+  echo "Paket für $NEU:      noch nicht vorhanden"
+  echo "Bitte mit dem Update warten. Stand: $PAKETE/actions"
+  # Fehlt die Funktion schon jetzt, wenigstens für die installierte Version nachholen
+  if [[ -z "$*" ]] && ! eingespielt && [[ "$ALT" != "$NEU" ]] && vorhanden "$ALT"; then
+    einspielen "$ALT"
+  fi
+  exit 0
+fi
+
+if [[ "$ALT" == "$NEU" ]] && eingespielt; then
+  echo "Alles aktuell."
+  exit 0
+fi
+[[ -z "$*" ]] || {
+  echo "Zum Aktualisieren: $0"
+  exit 0
+}
+
+holen "$NEU"
+if [[ "$ALT" != "$NEU" ]]; then
+  [[ -x "$UPDATE" ]] || abbruch "$UPDATE fehlt. Nichts geändert."
+  echo "Starte das Update der Community-Scripts ..."
+  "$UPDATE" || echo "WARNUNG: Das Update endete mit einem Fehler." >&2
+  sleep "${WARTEZEIT:-15}" # Der eben gestartete Webserver lässt sich sonst schlecht wieder stoppen
+  IST="$(installiert)"
+  [[ "$IST" != "$ALT" ]] || abbruch "Paperless ist weiterhin auf $ALT, das Update wurde nicht ausgeführt."
+  # Falls währenddessen noch ein Release erschienen ist
+  if [[ "$IST" != "$NEU" ]] && ! vorhanden "$IST"; then
+    abbruch "Installiert ist jetzt $IST, dafür gibt es noch kein Paket. Später $0 erneut aufrufen."
+  fi
+  NEU="$IST"
+fi
+einspielen "$NEU"
+
+# Pakete älterer Versionen werden nicht mehr gebraucht
+find "$ABLAGE" -mindepth 1 -maxdepth 1 -type d ! -name "$NEU" -exec find {} -delete \;
+echo "Paperless $NEU mit Löschberechtigungen ist bereit."

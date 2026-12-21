@@ -18,18 +18,15 @@ Die Releases heißen `paket-v3.6.3` usw., damit sie nicht mit den Tags von Paper
 
 ## Einspielen und aktualisieren
 
-Bei jedem Paperless-Update:
-
-1. Prüfen, ob es unter **Releases** schon ein Paket für die neue Version gibt. Sonst mit dem Update warten.
-2. Paperless wie gewohnt mit `update` im LXC aktualisieren. Das entfernt die Erweiterung vorübergehend.
-3. Als root im LXC das passende Paket einspielen:
+Einmalig als root im LXC das Update-Skript installieren:
 
 ```bash
-REPO=JokerGermany/paperless-ngx
-V=$(sed 's/^v//' ~/.paperless)
-N=paperless-$V-loeschberechtigungen
-cd /root && curl -fsSLO "https://github.com/$REPO/releases/download/paket-v$V/$N.tar.gz" && tar xzf "$N.tar.gz" && "$N/install.sh"
+curl -fsSL -o /usr/local/bin/paperless-update https://raw.githubusercontent.com/JokerGermany/paperless-ngx/paket/lxc/paperless-update
+chmod +x /usr/local/bin/paperless-update
 ```
+
+Danach statt `update` immer `paperless-update` aufrufen. Es startet das Update der Community-Scripts nur, wenn das Paket
+für die neue Version schon da ist, und spielt es anschließend ein. `paperless-update --pruefen` sieht nur nach.
 
 Der Schalter steht unter **Konfiguration → Allgemeine Einstellungen → Löschberechtigungen aktivieren**. Er und alle
 vergebenen Rechte bleiben über Updates hinweg erhalten.
@@ -41,8 +38,8 @@ Fehler den alten Stand wieder her.
 ## Entfernen
 
 ```bash
-./install.sh --entfernen                 # Programm und Datenbankstruktur zurück zum Original
-./install.sh --entfernen --mit-rechten   # zusätzlich alle vergebenen Löschrechte
+paperless-update --entfernen                 # Programm und Datenbankstruktur zurück zum Original
+paperless-update --entfernen --mit-rechten   # zusätzlich alle vergebenen Löschrechte
 ```
 
 Das geht auch noch, nachdem ein offizielles Update die Programmdateien ersetzt hat. Ohne `--mit-rechten` bleiben
