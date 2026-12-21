@@ -1801,6 +1801,34 @@
         </context-group>
         <target state="final">Bearbeitungsberechtigungen gewähren auch Anzeigeberechtigungen</target>
       </trans-unit>
+      <trans-unit id="1379808863552200300" datatype="html" approved="yes">
+        <source>Default Delete Permissions</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/admin/settings/settings.component.html</context>
+          <context context-type="linenumber">426,427</context>
+        </context-group>
+        <target state="final">Standard-Löschberechtigungen</target>
+      </trans-unit>
+      <trans-unit id="4251349131180490314" datatype="html" approved="yes">
+        <source>Delete permissions also grant editing and viewing permissions</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/admin/settings/settings.component.html</context>
+          <context context-type="linenumber">450,451</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/common/edit-dialog/workflow-edit-dialog/workflow-edit-dialog.component.html</context>
+          <context context-type="linenumber">333,334</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/common/edit-dialog/workflow-edit-dialog/workflow-edit-dialog.component.html</context>
+          <context context-type="linenumber">441,442</context>
+        </context-group>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/common/input/permissions/permissions-form/permissions-form.component.html</context>
+          <context context-type="linenumber">94,95</context>
+        </context-group>
+        <target state="final">Löschberechtigungen gewähren auch Bearbeitungs- und Anzeigeberechtigungen</target>
+      </trans-unit>
       <trans-unit id="5851560788527570644" datatype="html" approved="yes">
         <source>Notifications</source>
         <context-group purpose="location">
@@ -7141,6 +7169,14 @@
         </context-group>
         <target state="final">Bearbeitungsberechtigungen zuweisen</target>
       </trans-unit>
+      <trans-unit id="3938002532903173839" datatype="html" approved="yes">
+        <source>Assign delete permissions</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/common/edit-dialog/workflow-edit-dialog/workflow-edit-dialog.component.html</context>
+          <context context-type="linenumber">315,316</context>
+        </context-group>
+        <target state="final">Löschberechtigungen zuweisen</target>
+      </trans-unit>
       <trans-unit id="6236311670364192011" datatype="html" approved="yes">
         <source>Remove tags</source>
         <context-group purpose="location">
@@ -7244,6 +7280,14 @@
           <context context-type="linenumber">380,381</context>
         </context-group>
         <target state="final">Bearbeitungsberechtigungen</target>
+      </trans-unit>
+      <trans-unit id="6511242180538262509" datatype="html" approved="yes">
+        <source>Delete permissions</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/components/common/edit-dialog/workflow-edit-dialog/workflow-edit-dialog.component.html</context>
+          <context context-type="linenumber">423,424</context>
+        </context-group>
+        <target state="final">Löschberechtigungen</target>
       </trans-unit>
       <trans-unit id="8987736563240025468" datatype="html" approved="yes">
         <source>Email subject</source>
@@ -15028,6 +15072,22 @@
           <context context-type="linenumber">244</context>
         </context-group>
         <target state="final">Anwendungstitel</target>
+      </trans-unit>
+      <trans-unit id="3630906386709105966" datatype="html" approved="yes">
+        <source>Enable Delete Permissions</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/data/paperless-config.ts</context>
+          <context context-type="linenumber">251</context>
+        </context-group>
+        <target state="final">Löschberechtigungen aktivieren</target>
+      </trans-unit>
+      <trans-unit id="8484850693037141923" datatype="html" approved="yes">
+        <source>Allows owners to grant other users and groups permission to delete individual objects. Otherwise only the owner can delete them.</source>
+        <context-group purpose="location">
+          <context context-type="sourcefile">src/app/data/paperless-config.ts</context>
+          <context context-type="linenumber">255</context>
+        </context-group>
+        <target state="final">Eigentümer können anderen Benutzern und Gruppen erlauben, einzelne Objekte zu löschen. Andernfalls kann nur der Eigentümer sie löschen.</target>
       </trans-unit>
       <trans-unit id="4763207540517250026" datatype="html" approved="yes">
         <source>Enable Barcodes</source>
