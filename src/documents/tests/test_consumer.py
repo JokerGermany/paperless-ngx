@@ -663,6 +663,28 @@ class TestConsumer(
         self.assertTrue(group_checker.has_perm("view_document", document))
         self._assert_first_last_send_progress()
 
+    def testOverrideDeletePermissions(self) -> None:
+        testuser = User.objects.create(username="testuser")
+        testgroup = Group.objects.create(name="testgroup")
+
+        with self.get_consumer(
+            self.get_test_file(),
+            DocumentMetadataOverrides(
+                delete_users=[testuser.pk],
+                delete_groups=[testgroup.pk],
+            ),
+        ) as consumer:
+            consumer.run()
+
+            document = Document.objects.first()
+            assert document is not None
+
+        for grantee in (testuser, testgroup):
+            checker = ObjectPermissionChecker(grantee)
+            for action in ("view", "change", "delete"):
+                with self.subTest(grantee=grantee, action=action):
+                    self.assertTrue(checker.has_perm(f"{action}_document", document))
+
     def testInboxTagsScopedToOwner(self) -> None:
         """
         GIVEN:

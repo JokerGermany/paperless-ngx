@@ -270,12 +270,18 @@ If these parameters are supplied the object's permissions will be overwritten,
 assuming the authenticated user has permission to do so (the user must be
 the object owner or a superuser).
 
+If [delete permissions](usage.md#delete-permissions) are enabled, `set_permissions`
+also accepts `delete` in the same form, otherwise it is rejected. Permissions include
+each other, i.e. `change` also grants `view` and `delete` also grants `change` and `view`.
+If `delete` is omitted, users and groups that are removed from `view` or `change` lose
+their delete permissions as well, the others keep them.
+
 ### Retrieving full permissions
 
 By default, the API will return a truncated version of object-level
-permissions, returning `user_can_change` indicating whether the current user
-can edit the object (either because they are the object owner or have permissions
-granted). You can pass the parameter `full_perms=true` to API calls to view the
+permissions, returning `user_can_change` and `user_can_delete` indicating whether the
+current user can edit or delete the object (either because they are the object owner or
+have permissions granted). You can pass the parameter `full_perms=true` to API calls to view the
 full permissions of objects in a format that mirrors the `set_permissions`
 parameter above.
 

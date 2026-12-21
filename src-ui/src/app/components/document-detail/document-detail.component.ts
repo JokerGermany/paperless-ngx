@@ -1971,6 +1971,24 @@ export class DocumentDetailComponent
     return !this.document() || this.userCanEditDoc(doc)
   }
 
+  get userCanDelete(): boolean {
+    let doc: Document = { ...this.document() }
+    // dont disable while editing
+    if (
+      this.document() &&
+      this.store?.value.permissions_form?.hasOwnProperty('owner')
+    ) {
+      doc.owner = this.store.value.permissions_form.owner
+    }
+    return (
+      !this.document() ||
+      this.permissionsService.currentUserHasObjectPermissions(
+        PermissionAction.Delete,
+        doc
+      )
+    )
+  }
+
   private userCanEditDoc(doc: Document): boolean {
     return (
       this.permissionsService.currentUserCan(

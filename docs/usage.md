@@ -378,7 +378,8 @@ Permissions in Paperless-ngx are based around ['global' permissions](#global-per
 ['object-level' permissions](#object-permissions). Global permissions determine which parts of the
 application a user can access (e.g. Documents, Tags, Settings) and object-level determine which
 objects are visible or editable. All objects have an 'owner' and 'view' and 'edit' permissions which
-can be granted to other users or groups. The paperless-ngx permissions system uses the built-in user
+can be granted to other users or groups. 'Delete' permissions can be granted as well if they are
+[enabled](#delete-permissions). The paperless-ngx permissions system uses the built-in user
 model of the backend framework, Django.
 
 !!! tip
@@ -453,13 +454,31 @@ still have "object-level" permissions.
 
 #### Detailed Explanation of Object Permissions {#object-permissions}
 
-| Type  | Details                                                                                                                                                                                                                                                                                                           |
-| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owner | By default objects are only visible and editable by their owner.<br/>Only the object owner can grant permissions to other users or groups.<br/>Additionally, only document owners can add / remove custom fields.<br/>For backwards compatibility objects can have no owner which makes them visible to any user. |
-| View  | Confers the ability to view (not edit) a document, tag, etc.<br/>Users without 'view' (or higher) permissions will be shown _'Private'_ in place of the object name for example when viewing a document with a tag for which the user doesn't have permissions.                                                   |
-| Edit  | Confers the ability to edit (and view) a document, tag, etc.                                                                                                                                                                                                                                                      |
+| Type   | Details                                                                                                                                                                                                                                                                                                           |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owner  | By default objects are only visible and editable by their owner.<br/>Only the object owner can grant permissions to other users or groups.<br/>Additionally, only document owners can add / remove custom fields.<br/>For backwards compatibility objects can have no owner which makes them visible to any user. |
+| View   | Confers the ability to view (not edit) a document, tag, etc.<br/>Users without 'view' (or higher) permissions will be shown _'Private'_ in place of the object name for example when viewing a document with a tag for which the user doesn't have permissions.                                                   |
+| Edit   | Confers the ability to edit (and view) a document, tag, etc.                                                                                                                                                                                                                                                      |
+| Delete | Confers the ability to delete (and edit and view) a document, tag, etc.<br/>Only available if [delete permissions](#delete-permissions) are enabled, otherwise objects can only be deleted by their owner.                                                                                                        |
 
 For related metadata such as tags, correspondents, document types, and storage paths, object visibility and document assignment are intentionally distinct. A user may still retain or submit a known object ID when editing a document even if that related object is displayed as _Private_ or omitted from search and selection results. This allows documents to preserve existing assignments that the current user cannot necessarily inspect in detail.
+
+#### Delete permissions {#delete-permissions}
+
+By default, only the owner of an object (or a superuser) can delete it, no matter who it is shared with. If you enable
+_Delete Permissions_ under Application Configuration > General Settings, or with
+[`PAPERLESS_DELETE_PERMISSIONS_ENABLED`](configuration.md#PAPERLESS_DELETE_PERMISSIONS_ENABLED), owners can also grant
+other users and groups permission to delete individual objects.
+
+- Granting delete permissions also grants edit and view permissions, and removing either of those removes delete permissions as well.
+- As with view and edit permissions, users additionally need the corresponding [global permissions](#global-permissions),
+  e.g. _Edit_ and _Delete_ for Documents.
+- Users with delete permissions for a document can delete it and its versions, including by merging documents and deleting the originals.
+  They also see it in the [trash](#document-trash), from which they can restore or permanently delete it.
+- Everything else that is limited to the owner, such as changing permissions, still is.
+
+If delete permissions are disabled again, the ones that have already been granted no longer have any effect. They are kept,
+however, and apply again as soon as delete permissions are enabled. Users who have been granted them can still edit and view the object in the meantime.
 
 ### Password reset
 
@@ -609,7 +628,7 @@ The following workflow action types are available:
 - Title, see [workflow placeholders](usage.md#workflow-placeholders) below
 - Tags, correspondent, document type and storage path
 - Document owner
-- View and / or edit permissions to users or groups
+- View, edit and / or (if [enabled](#delete-permissions)) delete permissions to users or groups
 - Custom fields, optionally with a value. If no value is set, the field is only added to the
   document and any value it may already have is left untouched. If a value is set, it will
   overwrite an existing value of that field on the document.
@@ -620,7 +639,7 @@ The following workflow action types are available:
 
 - Tags, correspondents, document types or storage paths
 - Document owner
-- View and / or edit permissions
+- View, edit and / or (if [enabled](#delete-permissions)) delete permissions
 - Custom fields
 
 ##### Email {#workflow-action-email}

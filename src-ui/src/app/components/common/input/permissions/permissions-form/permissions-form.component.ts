@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common'
-import { Component, forwardRef, Input, OnInit } from '@angular/core'
+import { Component, forwardRef, inject, Input, OnInit } from '@angular/core'
 import {
   FormControl,
   FormGroup,
@@ -8,7 +8,9 @@ import {
   ReactiveFormsModule,
 } from '@angular/forms'
 import { NgbAccordionModule } from '@ng-bootstrap/ng-bootstrap'
+import { SETTINGS_KEYS } from 'src/app/data/ui-settings'
 import { User } from 'src/app/data/user'
+import { SettingsService } from 'src/app/services/settings.service'
 import { AbstractInputComponent } from '../../abstract-input'
 import { SelectComponent } from '../../select/select.component'
 import { PermissionsGroupComponent } from '../permissions-group/permissions-group.component'
@@ -22,6 +24,10 @@ export interface PermissionsFormObject {
       groups?: number[]
     }
     change?: {
+      users?: number[]
+      groups?: number[]
+    }
+    delete?: {
       users?: number[]
       groups?: number[]
     }
@@ -62,6 +68,10 @@ export class PermissionsFormComponent
   @Input()
   title: string = $localize`Permissions`
 
+  readonly deletePermissionsEnabled: boolean = inject(SettingsService).get(
+    SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED
+  )
+
   form = new FormGroup({
     owner: new FormControl(null),
     set_permissions: new FormGroup({
@@ -72,6 +82,13 @@ export class PermissionsFormComponent
       change: new FormGroup({
         users: new FormControl([]),
         groups: new FormControl([]),
+      }),
+      // rejected by the API unless enabled
+      ...(this.deletePermissionsEnabled && {
+        delete: new FormGroup({
+          users: new FormControl([]),
+          groups: new FormControl([]),
+        }),
       }),
     }),
   })

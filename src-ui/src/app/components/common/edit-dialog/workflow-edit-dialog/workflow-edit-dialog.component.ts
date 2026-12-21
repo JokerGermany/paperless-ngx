@@ -566,6 +566,10 @@ export class WorkflowEditDialogComponent
   private readonly aiEnabledSetting = this.settingsService.getSignal<boolean>(
     SETTINGS_KEYS.AI_ENABLED
   )
+  protected readonly deletePermissionsEnabled =
+    this.settingsService.getSignal<boolean>(
+      SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED
+    )
 
   private handleRelatedObjectLoadError(error) {
     if (!this.relatedObjectLoadErrorShown) {
@@ -769,6 +773,14 @@ export class WorkflowEditDialogComponent
             .at(i)
             .get('remove_change_groups')
             .disable({ emitEvent: false })
+          this.actionFields
+            .at(i)
+            .get('remove_delete_users')
+            .disable({ emitEvent: false })
+          this.actionFields
+            .at(i)
+            .get('remove_delete_groups')
+            .disable({ emitEvent: false })
         } else {
           this.actionFields
             .at(i)
@@ -785,6 +797,14 @@ export class WorkflowEditDialogComponent
           this.actionFields
             .at(i)
             .get('remove_change_groups')
+            .enable({ emitEvent: false })
+          this.actionFields
+            .at(i)
+            .get('remove_delete_users')
+            .enable({ emitEvent: false })
+          this.actionFields
+            .at(i)
+            .get('remove_delete_groups')
             .enable({ emitEvent: false })
         }
       })
@@ -1268,6 +1288,8 @@ export class WorkflowEditDialogComponent
         assign_view_groups: new FormControl(action.assign_view_groups),
         assign_change_users: new FormControl(action.assign_change_users),
         assign_change_groups: new FormControl(action.assign_change_groups),
+        assign_delete_users: new FormControl(action.assign_delete_users),
+        assign_delete_groups: new FormControl(action.assign_delete_groups),
         assign_custom_fields: new FormControl(action.assign_custom_fields),
         assign_custom_fields_values: new FormControl(
           action.assign_custom_fields_values
@@ -1292,6 +1314,8 @@ export class WorkflowEditDialogComponent
         remove_view_groups: new FormControl(action.remove_view_groups),
         remove_change_users: new FormControl(action.remove_change_users),
         remove_change_groups: new FormControl(action.remove_change_groups),
+        remove_delete_users: new FormControl(action.remove_delete_users),
+        remove_delete_groups: new FormControl(action.remove_delete_groups),
         remove_all_permissions: new FormControl(action.remove_all_permissions),
         remove_custom_fields: new FormControl(action.remove_custom_fields),
         remove_all_custom_fields: new FormControl(
@@ -1430,6 +1454,8 @@ export class WorkflowEditDialogComponent
       assign_view_groups: [],
       assign_change_users: [],
       assign_change_groups: [],
+      assign_delete_users: [],
+      assign_delete_groups: [],
       assign_custom_fields: [],
       assign_custom_fields_values: {},
       remove_tags: [],
@@ -1446,6 +1472,8 @@ export class WorkflowEditDialogComponent
       remove_view_groups: [],
       remove_change_users: [],
       remove_change_groups: [],
+      remove_delete_users: [],
+      remove_delete_groups: [],
       remove_all_permissions: false,
       remove_custom_fields: [],
       remove_all_custom_fields: false,

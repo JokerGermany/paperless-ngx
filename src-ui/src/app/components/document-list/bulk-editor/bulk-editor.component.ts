@@ -166,6 +166,16 @@ export class BulkEditorComponent
     return canEdit
   }
 
+  get userCanDeleteAll(): boolean {
+    const docs = this.list.documents.filter((d) => this.list.selected.has(d.id))
+    return docs.every((d) =>
+      this.permissionService.currentUserHasObjectPermissions(
+        this.PermissionAction.Delete,
+        d
+      )
+    )
+  }
+
   get userOwnsAll(): boolean {
     let ownsAll: boolean = true
     const docs = this.list.documents.filter((d) => this.list.selected.has(d.id))

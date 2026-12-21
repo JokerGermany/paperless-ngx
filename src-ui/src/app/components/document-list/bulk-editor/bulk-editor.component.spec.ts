@@ -1325,6 +1325,32 @@ describe('BulkEditorComponent', () => {
     expect(button.nativeElement.disabled).toBeTruthy()
   })
 
+  it.each([false, true])(
+    'should only allow deleting documents with delete permissions (%s)',
+    (user_can_delete) => {
+      permissionsService.initialize(['change_document', 'delete_document'], {
+        id: 1,
+        username: 'user1',
+      })
+      jest.spyOn(documentListViewService, 'documents', 'get').mockReturnValue([
+        { id: 3, owner: 1 },
+        { id: 4, owner: 2, user_can_change: true, user_can_delete },
+      ])
+      jest
+        .spyOn(documentListViewService, 'selected', 'get')
+        .mockReturnValue(new Set([3, 4]))
+      fixture.detectChanges()
+
+      expect(component.userCanDeleteAll).toBe(user_can_delete)
+      expect(
+        fixture.debugElement.query(By.css('.btn-outline-danger')).nativeElement
+          .disabled
+      ).toBe(!user_can_delete)
+      // changing permissions still requires ownership
+      expect(component.userOwnsAll).toBe(false)
+    }
+  )
+
   it('should show a warning toast on bulk edit error', () => {
     jest
       .spyOn(documentService, 'bulkEdit')

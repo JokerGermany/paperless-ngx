@@ -1,3 +1,4 @@
+import itertools
 from unittest import mock
 
 from rest_framework import status
@@ -21,9 +22,17 @@ from paperless_testing.permissions import grant_object
 
 class TestTagHierarchyPermissions(APITestCase):
     def test_delete_checks_descendant_permissions(self) -> None:
-        for mode in ("detail", "bulk", "all"):
-            for ownership in ("owned", "unowned", "private", "shared", "superuser"):
-                with self.subTest(mode=mode, ownership=ownership):
+        for mode, ownership, delete_permissions_enabled in itertools.product(
+            ("detail", "bulk", "all"),
+            ("owned", "unowned", "private", "shared", "superuser"),
+            (False, True),
+        ):
+            with self.settings(DELETE_PERMISSIONS_ENABLED=delete_permissions_enabled):
+                with self.subTest(
+                    mode=mode,
+                    ownership=ownership,
+                    delete_permissions_enabled=delete_permissions_enabled,
+                ):
                     requester = UserFactory(superuser=ownership == "superuser")
                     grant_global(requester, "view_tag", "delete_tag")
                     self.client.force_authenticate(user=requester)
@@ -59,10 +68,10 @@ class TestTagHierarchyPermissions(APITestCase):
                             format="json",
                         )
 
-                    # Detail deletion accepts explicit delete grants; bulk
-                    # deletion requires ownership (or an unowned object).
+                    # An explicit delete grant only counts while enabled,
+                    # otherwise deletion requires ownership (or an unowned object).
                     allowed = ownership in ("owned", "unowned", "superuser") or (
-                        ownership == "shared" and mode == "detail"
+                        ownership == "shared" and delete_permissions_enabled
                     )
                     expected_status = status.HTTP_403_FORBIDDEN
                     if allowed:

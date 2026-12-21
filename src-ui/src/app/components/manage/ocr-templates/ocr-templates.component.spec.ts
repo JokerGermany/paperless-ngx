@@ -124,10 +124,29 @@ describe('OcrTemplatesComponent', () => {
       editable: true,
       ownerControls: false,
     },
+    {
+      name: 'deletable shared',
+      owner: 2,
+      user_can_change: true,
+      user_can_delete: true,
+      editable: true,
+      ownerControls: false,
+    },
   ])(
     'should respect permissions for $name templates',
-    async ({ owner, user_can_change, editable, ownerControls }) => {
-      const template = { ...templates[0], owner, user_can_change }
+    async ({
+      owner,
+      user_can_change,
+      user_can_delete = false,
+      editable,
+      ownerControls,
+    }) => {
+      const template = {
+        ...templates[0],
+        owner,
+        user_can_change,
+        user_can_delete,
+      }
       component.templates.set([template])
       fixture.detectChanges()
       await fixture.whenStable()
@@ -149,7 +168,7 @@ describe('OcrTemplatesComponent', () => {
       for (const button of buttons.filter(
         (button) => button.textContent.trim() === 'Delete'
       )) {
-        expect(button.disabled).toBe(!ownerControls)
+        expect(button.disabled).toBe(!ownerControls && !user_can_delete)
       }
     }
   )

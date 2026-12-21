@@ -1850,6 +1850,16 @@ assigns or creates tags if a properly formatted barcode is detected.
 
     Defaults to true.
 
+## Permissions
+
+#### [`PAPERLESS_DELETE_PERMISSIONS_ENABLED=<bool>`](#PAPERLESS_DELETE_PERMISSIONS_ENABLED) {#PAPERLESS_DELETE_PERMISSIONS_ENABLED}
+
+: Allows owners to grant other users and groups permission to delete individual objects, see
+[delete permissions](usage.md#delete-permissions). Otherwise only the owner of an object can delete it, and
+delete permissions that have already been granted have no effect.
+
+    Defaults to false.
+
 ## Collate Double-Sided Documents {#collate}
 
 #### [`PAPERLESS_CONSUMER_ENABLE_COLLATE_DOUBLE_SIDED=<bool>`](#PAPERLESS_CONSUMER_ENABLE_COLLATE_DOUBLE_SIDED) {#PAPERLESS_CONSUMER_ENABLE_COLLATE_DOUBLE_SIDED}

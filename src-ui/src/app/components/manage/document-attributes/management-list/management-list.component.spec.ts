@@ -486,6 +486,26 @@ describe('ManagementListComponent', () => {
     expect(component.userCanBulkEdit(PermissionAction.Change)).toBeFalsy()
   })
 
+  it('should allow deleting shared objects with delete permissions', () => {
+    jest
+      .spyOn(permissionsService, 'currentUserOwnsObject')
+      .mockReturnValue(false)
+    const hasObjectPermissionsSpy = jest
+      .spyOn(permissionsService, 'currentUserHasObjectPermissions')
+      .mockImplementation((action) => action !== PermissionAction.Delete)
+    component.toggleSelected(tags[0])
+
+    expect(component.userCanDelete(tags[0])).toBe(false)
+    expect(component.userCanBulkEdit(PermissionAction.Delete)).toBe(false)
+
+    hasObjectPermissionsSpy.mockReturnValue(true)
+
+    expect(component.userCanDelete(tags[0])).toBe(true)
+    expect(component.userCanBulkEdit(PermissionAction.Delete)).toBe(true)
+    // changing permissions still requires ownership
+    expect(component.userCanBulkEdit(PermissionAction.Change)).toBe(false)
+  })
+
   it('should return an original object from filtered child object', () => {
     const childTag: Tag = {
       id: 4,

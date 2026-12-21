@@ -35,12 +35,16 @@ def get_workflows_for_trigger(
             "assign_view_groups",
             "assign_change_users",
             "assign_change_groups",
+            "assign_delete_users",
+            "assign_delete_groups",
             "assign_custom_fields",
             "remove_tags",
             "remove_view_users",
             "remove_view_groups",
             "remove_change_users",
             "remove_change_groups",
+            "remove_delete_users",
+            "remove_delete_groups",
             "remove_correspondents",
             "remove_document_types",
             "remove_storage_paths",
@@ -73,6 +77,16 @@ def get_workflows_for_trigger(
                     workflowaction_id=OuterRef("pk"),
                 ),
             ),
+            has_assign_delete_users=Exists(
+                WorkflowAction.assign_delete_users.through.objects.filter(
+                    workflowaction_id=OuterRef("pk"),
+                ),
+            ),
+            has_assign_delete_groups=Exists(
+                WorkflowAction.assign_delete_groups.through.objects.filter(
+                    workflowaction_id=OuterRef("pk"),
+                ),
+            ),
             has_assign_custom_fields=Exists(
                 WorkflowAction.assign_custom_fields.through.objects.filter(
                     workflowaction_id=OuterRef("pk"),
@@ -95,6 +109,16 @@ def get_workflows_for_trigger(
             ),
             has_remove_change_groups=Exists(
                 WorkflowAction.remove_change_groups.through.objects.filter(
+                    workflowaction_id=OuterRef("pk"),
+                ),
+            ),
+            has_remove_delete_users=Exists(
+                WorkflowAction.remove_delete_users.through.objects.filter(
+                    workflowaction_id=OuterRef("pk"),
+                ),
+            ),
+            has_remove_delete_groups=Exists(
+                WorkflowAction.remove_delete_groups.through.objects.filter(
                     workflowaction_id=OuterRef("pk"),
                 ),
             ),

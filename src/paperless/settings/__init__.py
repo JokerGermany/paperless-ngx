@@ -1092,6 +1092,12 @@ if ENABLE_UPDATE_CHECK != "default":
 APP_TITLE = os.getenv("PAPERLESS_APP_TITLE", None)
 APP_LOGO = os.getenv("PAPERLESS_APP_LOGO", None)
 
+# Whether object-level delete permissions can be granted and are honored
+DELETE_PERMISSIONS_ENABLED = get_bool_from_env(
+    "PAPERLESS_DELETE_PERMISSIONS_ENABLED",
+    "NO",
+)
+
 ###############################################################################
 # Machine Learning                                                            #
 ###############################################################################

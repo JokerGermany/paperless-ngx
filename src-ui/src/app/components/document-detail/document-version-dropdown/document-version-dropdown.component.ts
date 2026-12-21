@@ -62,6 +62,7 @@ export class DocumentVersionDropdownComponent
   @Input() versions: DocumentVersionInfo[] = []
   @Input() selectedVersionId: number
   @Input() userCanEdit: boolean = false
+  @Input() userCanDelete: boolean = false
   @Input() userIsOwner: boolean = false
 
   @Output() versionSelected = new EventEmitter<number>()

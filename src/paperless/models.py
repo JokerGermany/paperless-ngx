@@ -220,6 +220,12 @@ class ApplicationConfiguration(AbstractSingletonModel):
         upload_to="logo/",
     )
 
+    # PAPERLESS_DELETE_PERMISSIONS_ENABLED
+    delete_permissions_enabled = models.BooleanField(
+        verbose_name=_("Enables object-level delete permissions"),
+        null=True,
+    )
+
     """
     Settings for the barcode scanner
     """

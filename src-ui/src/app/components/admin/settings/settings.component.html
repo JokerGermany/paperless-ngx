@@ -420,6 +420,38 @@
             </div>
           </div>
         </div>
+        @if (deletePermissionsEnabled) {
+          <div class="row mt-3">
+            <div class="col-md-3 col-form-label pt-0">
+              <span i18n>Default Delete Permissions</span>
+            </div>
+            <div class="col-md-5">
+              <div class="row">
+                <div class="col-3">
+                  <span class="d-block pt-1" i18n>Users:</span>
+                </div>
+                <div class="col">
+                  <ng-container *pngxIfPermissions="{ action: PermissionAction.View, type: PermissionType.User }">
+                    <pngx-permissions-user type="delete" formControlName="defaultPermsDeleteUsers"></pngx-permissions-user>
+                  </ng-container>
+                </div>
+              </div>
+              <div class="row">
+                <div class="col-3">
+                  <span class="d-block pt-1" i18n>Groups:</span>
+                </div>
+                <div class="col">
+                  <ng-container *pngxIfPermissions="{ action: PermissionAction.View, type: PermissionType.Group }">
+                    <pngx-permissions-group type="delete" formControlName="defaultPermsDeleteGroups"></pngx-permissions-group>
+                  </ng-container>
+                </div>
+              </div>
+              <div class="row">
+                <small class="form-text text-muted text-end d-block" i18n>Delete permissions also grant editing and viewing permissions</small>
+              </div>
+            </div>
+          </div>
+        }
       </ng-template>
     </li>
 

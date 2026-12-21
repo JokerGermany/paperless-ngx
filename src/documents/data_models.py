@@ -38,6 +38,8 @@ class DocumentMetadataOverrides:
     view_groups: list[int] | None = None
     change_users: list[int] | None = None
     change_groups: list[int] | None = None
+    delete_users: list[int] | None = None
+    delete_groups: list[int] | None = None
     custom_fields: dict | None = None
     skip_asn_if_exists: bool = False
     version_label: str | None = None
@@ -103,6 +105,18 @@ class DocumentMetadataOverrides:
             self.change_groups.extend(other.change_groups)
             self.change_groups = list(set(self.change_groups))
 
+        if self.delete_users is None:
+            self.delete_users = other.delete_users
+        elif other.delete_users is not None:
+            self.delete_users.extend(other.delete_users)
+            self.delete_users = list(set(self.delete_users))
+
+        if self.delete_groups is None:
+            self.delete_groups = other.delete_groups
+        elif other.delete_groups is not None:
+            self.delete_groups.extend(other.delete_groups)
+            self.delete_groups = list(set(self.delete_groups))
+
         if self.custom_fields is None:
             self.custom_fields = other.custom_fields
         elif other.custom_fields is not None:
@@ -116,6 +130,7 @@ class DocumentMetadataOverrides:
         Fills in the overrides from a document object
         """
         # documents.models imports this module, so this can't be a top-level import
+        from documents.permissions import PERMISSION_ACTIONS
         from documents.permissions import get_permission_grantees
 
         overrides = DocumentMetadataOverrides()
@@ -127,11 +142,18 @@ class DocumentMetadataOverrides:
         overrides.tag_ids = list(doc.tags.values_list("id", flat=True))
         overrides.created = doc.created
 
-        grantees = get_permission_grantees(type(doc), [doc.pk])[doc.pk]
+        # All of the actions, so that delete grants are kept while not enabled
+        grantees = get_permission_grantees(
+            type(doc),
+            [doc.pk],
+            actions=PERMISSION_ACTIONS,
+        )[doc.pk]
         overrides.view_users = grantees["view"]["users"]
         overrides.view_groups = grantees["view"]["groups"]
         overrides.change_users = grantees["change"]["users"]
         overrides.change_groups = grantees["change"]["groups"]
+        overrides.delete_users = grantees["delete"]["users"]
+        overrides.delete_groups = grantees["delete"]["groups"]
         overrides.custom_fields = {
             custom_field.field.id: custom_field.value
             for custom_field in doc.custom_fields.select_related("field")

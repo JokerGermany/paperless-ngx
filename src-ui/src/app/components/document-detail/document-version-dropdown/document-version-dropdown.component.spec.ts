@@ -209,6 +209,35 @@ describe('DocumentVersionDropdownComponent', () => {
     ).toHaveLength(0)
   })
 
+  it.each([
+    { userCanEdit: true, userCanDelete: false, disabled: true },
+    { userCanEdit: true, userCanDelete: true, disabled: false },
+  ])(
+    'should allow deleting versions with delete permissions, not only as owner ($userCanDelete)',
+    ({ userCanEdit, userCanDelete, disabled }) => {
+      fixture.destroy()
+      permissionsService.currentUserCan.mockReturnValue(true)
+      fixture = TestBed.createComponent(DocumentVersionDropdownComponent)
+      component = fixture.componentInstance
+      component.documentId = 3
+      component.selectedVersionId = 3
+      component.userIsOwner = false
+      component.userCanEdit = userCanEdit
+      component.userCanDelete = userCanDelete
+      component.versions = [
+        { id: 3, is_root: true, checksum: 'aaaa' },
+        { id: 10, is_root: false, checksum: 'bbbb' },
+      ]
+
+      fixture.detectChanges()
+
+      expect(
+        fixture.debugElement.query(By.css('pngx-confirm-button'))
+          .componentInstance.disabled
+      ).toBe(disabled)
+    }
+  )
+
   it('beginEditingVersion should set active row and draft label', () => {
     component.userCanEdit = true
     component.userIsOwner = true

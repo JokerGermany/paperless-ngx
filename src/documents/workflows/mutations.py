@@ -103,6 +103,8 @@ def apply_assignment_to_document(
             action.has_assign_view_groups,
             action.has_assign_change_users,
             action.has_assign_change_groups,
+            action.has_assign_delete_users,
+            action.has_assign_delete_groups,
         ],
     ):
         permissions: PermissionsSpec = {
@@ -113,6 +115,10 @@ def apply_assignment_to_document(
             "change": {
                 "users": action.assign_change_users.values_list("id", flat=True),
                 "groups": action.assign_change_groups.values_list("id", flat=True),
+            },
+            "delete": {
+                "users": action.assign_delete_users.values_list("id", flat=True),
+                "groups": action.assign_delete_groups.values_list("id", flat=True),
             },
         }
         set_permissions_for_objects(
@@ -162,6 +168,8 @@ def apply_assignment_to_overrides(
             action.has_assign_view_groups,
             action.has_assign_change_users,
             action.has_assign_change_groups,
+            action.has_assign_delete_users,
+            action.has_assign_delete_groups,
         ],
     ):
         overrides.view_users = list(
@@ -186,6 +194,18 @@ def apply_assignment_to_overrides(
             set(
                 (overrides.change_groups or [])
                 + list(action.assign_change_groups.values_list("id", flat=True)),
+            ),
+        )
+        overrides.delete_users = list(
+            set(
+                (overrides.delete_users or [])
+                + list(action.assign_delete_users.values_list("id", flat=True)),
+            ),
+        )
+        overrides.delete_groups = list(
+            set(
+                (overrides.delete_groups or [])
+                + list(action.assign_delete_groups.values_list("id", flat=True)),
             ),
         )
 
@@ -250,6 +270,7 @@ def apply_removal_to_document(
         permissions: PermissionsSpec = {
             "view": {"users": [], "groups": []},
             "change": {"users": [], "groups": []},
+            "delete": {"users": [], "groups": []},
         }
         set_permissions_for_objects(
             permissions,
@@ -264,6 +285,8 @@ def apply_removal_to_document(
             action.has_remove_view_groups,
             action.has_remove_change_users,
             action.has_remove_change_groups,
+            action.has_remove_delete_users,
+            action.has_remove_delete_groups,
         ],
     ):
         for user in action.remove_view_users.all():
@@ -274,6 +297,16 @@ def apply_removal_to_document(
             remove_perm("view_document", group, document)
         for group in action.remove_change_groups.all():
             remove_perm("change_document", group, document)
+        # delete does not outlive the view and change permissions it includes
+        for grantee in (
+            *action.remove_view_users.all(),
+            *action.remove_change_users.all(),
+            *action.remove_delete_users.all(),
+            *action.remove_view_groups.all(),
+            *action.remove_change_groups.all(),
+            *action.remove_delete_groups.all(),
+        ):
+            remove_perm("delete_document", grantee, document)
 
     if action.remove_all_custom_fields:
         CustomFieldInstance.objects.filter(document=document).hard_delete()
@@ -331,12 +364,16 @@ def apply_removal_to_overrides(
         overrides.view_groups = None
         overrides.change_users = None
         overrides.change_groups = None
+        overrides.delete_users = None
+        overrides.delete_groups = None
     elif any(
         [
             action.has_remove_view_users,
             action.has_remove_view_groups,
             action.has_remove_change_users,
             action.has_remove_change_groups,
+            action.has_remove_delete_users,
+            action.has_remove_delete_groups,
         ],
     ):
         if overrides.view_users:
@@ -355,6 +392,31 @@ def apply_removal_to_overrides(
                 pk__in=overrides.change_groups,
             ):
                 overrides.change_groups.remove(group.pk)
+        # delete does not outlive the view and change permissions it includes
+        if overrides.delete_users:
+            removed_user_ids = {
+                user.pk
+                for user in (
+                    *action.remove_view_users.all(),
+                    *action.remove_change_users.all(),
+                    *action.remove_delete_users.all(),
+                )
+            }
+            overrides.delete_users = [
+                pk for pk in overrides.delete_users if pk not in removed_user_ids
+            ]
+        if overrides.delete_groups:
+            removed_group_ids = {
+                group.pk
+                for group in (
+                    *action.remove_view_groups.all(),
+                    *action.remove_change_groups.all(),
+                    *action.remove_delete_groups.all(),
+                )
+            }
+            overrides.delete_groups = [
+                pk for pk in overrides.delete_groups if pk not in removed_group_ids
+            ]
 
     if action.remove_all_custom_fields:
         overrides.custom_fields = None

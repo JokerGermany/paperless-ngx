@@ -235,9 +235,11 @@ class ConsumerPluginMixin:
             document_id=document_id,
             owner_id=self.metadata.owner_id if self.metadata.owner_id else None,
             users_can_view=(self.metadata.view_users or [])
-            + (self.metadata.change_users or []),
+            + (self.metadata.change_users or [])
+            + (self.metadata.delete_users or []),
             groups_can_view=(self.metadata.view_groups or [])
-            + (self.metadata.change_groups or []),
+            + (self.metadata.change_groups or [])
+            + (self.metadata.delete_groups or []),
         )
 
     def _fail(
@@ -991,6 +993,8 @@ class ConsumerPlugin(
             or self.metadata.view_groups is not None
             or self.metadata.change_users is not None
             or self.metadata.change_groups is not None
+            or self.metadata.delete_users is not None
+            or self.metadata.delete_groups is not None
         ):
             permissions: PermissionsSpec = {
                 "view": {
@@ -1000,6 +1004,10 @@ class ConsumerPlugin(
                 "change": {
                     "users": self.metadata.change_users or [],
                     "groups": self.metadata.change_groups or [],
+                },
+                "delete": {
+                    "users": self.metadata.delete_users or [],
+                    "groups": self.metadata.delete_groups or [],
                 },
             }
             set_permissions_for_objects(permissions, Document, [document.pk])

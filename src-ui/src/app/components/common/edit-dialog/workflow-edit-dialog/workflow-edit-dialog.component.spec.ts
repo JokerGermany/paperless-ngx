@@ -9,6 +9,7 @@ import {
   FormsModule,
   ReactiveFormsModule,
 } from '@angular/forms'
+import { By } from '@angular/platform-browser'
 import { NgbActiveModal, NgbModule } from '@ng-bootstrap/ng-bootstrap'
 import { NgSelectModule } from '@ng-select/ng-select'
 import { of, throwError } from 'rxjs'
@@ -597,6 +598,12 @@ describe('WorkflowEditDialogComponent', () => {
     expect(
       component.actionFields.at(0).get('remove_change_groups').disabled
     ).toBeTruthy()
+    expect(
+      component.actionFields.at(0).get('remove_delete_users').disabled
+    ).toBeTruthy()
+    expect(
+      component.actionFields.at(0).get('remove_delete_groups').disabled
+    ).toBeTruthy()
 
     workflow.actions[0].remove_all_tags = false
     workflow.actions[0].remove_all_document_types = false
@@ -637,7 +644,45 @@ describe('WorkflowEditDialogComponent', () => {
     expect(
       component.actionFields.at(0).get('remove_change_groups').disabled
     ).toBeFalsy()
+    expect(
+      component.actionFields.at(0).get('remove_delete_users').disabled
+    ).toBeFalsy()
+    expect(
+      component.actionFields.at(0).get('remove_delete_groups').disabled
+    ).toBeFalsy()
   })
+
+  it.each([
+    [WorkflowActionType.Assignment, 'assign'],
+    [WorkflowActionType.Removal, 'remove'],
+  ])(
+    'should only offer delete permissions if enabled, action type %s',
+    (type, prefix) => {
+      component.object = undefined
+      component.addAction()
+      component.actionFields.at(0).get('type').setValue(type)
+      const expand = (title: string) => {
+        fixture.detectChanges()
+        fixture.debugElement
+          .queryAll(By.css('button[ngbAccordionButton]'))
+          .find((button) => button.nativeElement.textContent.includes(title))
+          .nativeElement.click()
+        fixture.detectChanges()
+      }
+      expand('Actions')
+      expand('1. ')
+      const control = (action: string) =>
+        fixture.debugElement.query(
+          By.css(`[formControlName="${prefix}_${action}_users"]`)
+        )
+      expect(control('change')).not.toBeNull()
+      expect(control('delete')).toBeNull()
+
+      settingsService.set(SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED, true)
+      fixture.detectChanges()
+      expect(control('delete')).not.toBeNull()
+    }
+  )
 
   it('should prune empty nested objects on save', () => {
     component.object = workflow

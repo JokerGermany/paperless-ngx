@@ -98,6 +98,15 @@ export class PermissionsService {
           this.currentUser.groups.includes(g)
         ).length > 0
       )
+    } else if (action === PermissionAction.Delete) {
+      return (
+        this.currentUserOwnsObject(object) ||
+        object.user_can_delete ||
+        object.permissions?.delete?.users.includes(this.currentUser.id) ||
+        object.permissions?.delete?.groups.filter((g) =>
+          this.currentUser.groups.includes(g)
+        ).length > 0
+      )
     }
   }
 

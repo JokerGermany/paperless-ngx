@@ -11,6 +11,7 @@ from typing import TypeGuard
 from typing import TypeVar
 from typing import cast
 
+from django.conf import settings
 from django.contrib.auth.models import Group
 from django.contrib.auth.models import Permission
 from django.contrib.auth.models import User
@@ -36,9 +37,11 @@ from rest_framework.permissions import DjangoObjectPermissions
 
 from documents.models import Document
 from documents.versioning import get_root_document
+from paperless.models import ApplicationConfiguration
 
-PermissionAction = Literal["view", "change"]
-PERMISSION_ACTIONS: Final[tuple[PermissionAction, ...]] = ("view", "change")
+PermissionAction = Literal["view", "change", "delete"]
+# Weakest first, each action also grants the ones before it
+PERMISSION_ACTIONS: Final[tuple[PermissionAction, ...]] = ("view", "change", "delete")
 
 
 class PermissionGrantees(TypedDict):
@@ -62,6 +65,40 @@ class PermissionGranteesUpdate(TypedDict, total=False):
 
 
 PermissionsSpec: TypeAlias = Mapping[PermissionAction, PermissionGranteesUpdate]
+
+
+def delete_permissions_enabled() -> bool:
+    """
+    Whether object-level delete permissions can be granted and are honored. When
+    they are not, only the owner or a superuser can delete an owned object, and
+    delete grants that already exist are kept but have no effect.
+
+    Most requests need this to check or list permissions, so it only reads the
+    one column instead of using a config class.
+    """
+    enabled = ApplicationConfiguration.objects.values_list(
+        "delete_permissions_enabled",
+        flat=True,
+    ).first()
+    return settings.DELETE_PERMISSIONS_ENABLED if enabled is None else enabled
+
+
+def enabled_permission_actions() -> tuple[PermissionAction, ...]:
+    """The actions that can currently be granted on an object."""
+    if delete_permissions_enabled():
+        return PERMISSION_ACTIONS
+    return tuple(action for action in PERMISSION_ACTIONS if action != "delete")
+
+
+def _is_disabled_delete_permission(perm: str) -> bool:
+    """
+    True if ``perm``, a codename with or without its app label, is a delete
+    permission while object-level delete permissions are not enabled.
+    """
+    return (
+        perm.rsplit(".", 1)[-1].startswith("delete_")
+        and not delete_permissions_enabled()
+    )
 
 
 class PaperlessModelPermissions(DjangoModelPermissions):
@@ -95,8 +132,11 @@ class PaperlessObjectPermissions(DjangoObjectPermissions):
         if hasattr(obj, "owner") and obj.owner is not None:
             if request.user == obj.owner:
                 return True
-            else:
-                return super().has_object_permission(request, view, obj)
+            allowed = super().has_object_permission(request, view, obj)
+            if allowed and request.method == "DELETE" and not request.user.is_superuser:
+                # Only allowed by a delete grant, which has to be enabled to count
+                return delete_permissions_enabled()
+            return allowed
         else:
             return True  # no owner
 
@@ -152,7 +192,7 @@ def _apply_bulk_permission_entry(
     identity_model: type[User] | type[Group],
     identity_field: str,
     ids: Iterable[int],
-    codename: str,
+    revoke_codenames: Iterable[str],
     permission_objs: list[Permission],
     ctype: ContentType,
     object_pks: list[str],
@@ -167,7 +207,7 @@ def _apply_bulk_permission_entry(
             perm_model.objects.filter(
                 content_type=ctype,
                 object_pk__in=object_pks,
-                permission__codename=codename,
+                permission__codename__in=revoke_codenames,
             )
             .values_list(f"{identity_field}_id", flat=True)
             .distinct(),
@@ -177,7 +217,7 @@ def _apply_bulk_permission_entry(
             perm_model.objects.filter(
                 content_type=ctype,
                 object_pk__in=object_pks,
-                permission__codename=codename,
+                permission__codename__in=revoke_codenames,
                 **{f"{identity_field}_id__in": remove_ids},
             ).delete()
 
@@ -207,9 +247,11 @@ def set_permissions_for_objects(
     merge: bool = False,
 ) -> None:
     """
-    Set the view/change grants for every object in ``pks``. With ``merge``,
-    the given users and groups are added; without it, each given action's
-    direct grants are replaced. Granting change also grants view, and an
+    Set the view/change/delete grants for every object in ``pks``. With
+    ``merge``, the given users and groups are added; without it, each given
+    action's direct grants are replaced. Granting change also grants view, and
+    granting delete also grants change and view. Conversely, replacing the view
+    or change grants revokes delete from everyone who is no longer listed. An
     action entry with neither key is left untouched.
 
     guardian's bulk assign_perm is avoided because it skips the direct row
@@ -230,16 +272,22 @@ def set_permissions_for_objects(
         if "users" not in entry and "groups" not in entry:
             continue
         implied_codenames = {f"{action}_{model_name}"}
-        if action == "change":
+        if action in ("change", "delete"):
             # change gives view too
             implied_codenames.add(f"view_{model_name}")
+        if action == "delete":
+            # delete gives change too
+            implied_codenames.add(f"change_{model_name}")
         permissions_by_action[action] = _resolve_permissions(
             implied_codenames,
             ctype,
         )
 
-    for action, entry in permissions.items():
-        codename = f"{action}_{model_name}"
+    # In this order, a delete entry restores what the entries before it revoked
+    for action in PERMISSION_ACTIONS:
+        entry = permissions.get(action, {})
+        # delete does not outlive the view and change permissions it includes
+        revoke_codenames = {f"{action}_{model_name}", f"delete_{model_name}"}
         permission_objs = permissions_by_action.get(action, [])
 
         if "users" in entry:
@@ -248,7 +296,7 @@ def set_permissions_for_objects(
                 identity_model=User,
                 identity_field="user",
                 ids=entry["users"],
-                codename=codename,
+                revoke_codenames=revoke_codenames,
                 permission_objs=permission_objs,
                 ctype=ctype,
                 object_pks=object_pks,
@@ -261,7 +309,7 @@ def set_permissions_for_objects(
                 identity_model=Group,
                 identity_field="group",
                 ids=entry["groups"],
-                codename=codename,
+                revoke_codenames=revoke_codenames,
                 permission_objs=permission_objs,
                 ctype=ctype,
                 object_pks=object_pks,
@@ -272,12 +320,13 @@ def set_permissions_for_objects(
 def get_permission_grantees(
     model: type[Model],
     pks: Iterable[int],
-    actions: Iterable[PermissionAction] = PERMISSION_ACTIONS,
+    actions: Iterable[PermissionAction] | None = None,
 ) -> dict[int, dict[PermissionAction, PermissionGrantees]]:
     """
     Return the users and groups holding each of ``actions`` directly on each
     object of ``model`` identified by ``pks``, in two queries however many
-    objects are asked about.
+    objects are asked about. ``actions`` defaults to those that can currently be
+    granted, see ``enabled_permission_actions``.
 
     Every requested pk and action has an entry, with empty lists where nothing
     is granted. Ids are sorted. Group grants stay group ids rather than being
@@ -285,7 +334,9 @@ def get_permission_grantees(
     to current group membership.
     """
     pks = list(pks)
-    actions = list(actions)
+    if not pks:
+        return {}
+    actions = list(enabled_permission_actions() if actions is None else actions)
     model_name = model.__name__.lower()
     action_by_codename: dict[str, PermissionAction] = {
         f"{action}_{model_name}": action for action in actions
@@ -293,7 +344,7 @@ def get_permission_grantees(
     result: dict[int, dict[PermissionAction, PermissionGrantees]] = {
         pk: {action: {"users": [], "groups": []} for action in actions} for pk in pks
     }
-    if not pks or not actions:
+    if not actions:
         return result
 
     ctype = ContentType.objects.get_for_model(model)
@@ -383,6 +434,11 @@ def permitted_object_ids(
     # "app_label.codename" form. content_type already disambiguates the
     # codename, so just drop any prefix rather than silently under-permitting.
     perm = perm.rsplit(".", 1)[-1]
+
+    if _is_disabled_delete_permission(perm):
+        return base_qs.filter(
+            Q(**{owner_field: user.pk}) | unowned,
+        ).values_list("id", flat=True)
 
     content_type = ContentType.objects.get_for_model(model)
     perm_filter = {
@@ -659,7 +715,14 @@ def has_perms_owner_aware(user, perms, obj):
     if isinstance(obj, Document):
         obj = get_root_document(obj)
     checker = ObjectPermissionChecker(user)
-    return obj.owner is None or obj.owner == user or checker.has_perm(perms, obj)
+    return (
+        obj.owner is None
+        or obj.owner == user
+        or (
+            checker.has_perm(perms, obj)
+            and (user.is_superuser or not _is_disabled_delete_permission(perms))
+        )
+    )
 
 
 # HEAD is deliberately absent: GlobalPermissionsByMethod checks it against GET.
@@ -793,27 +856,32 @@ def has_document_operation_permissions(
 
     # check ownership for methods that change original document
     if (
-        (
-            has_perms
-            and method
-            in [
-                bulk_edit.set_permissions,
-                bulk_edit.delete,
-                bulk_edit.rotate,
-                bulk_edit.delete_pages,
-                bulk_edit.edit_pdf,
-                bulk_edit.merge_as_versions,
-                bulk_edit.remove_password,
-                bulk_edit.run_workflow,
-            ]
-        )
-        or (
-            method in [bulk_edit.merge, bulk_edit.split]
-            and parameters.get("delete_originals")
-        )
-        or (method == bulk_edit.edit_pdf and parameters.get("update_document"))
-    ):
+        has_perms
+        and method
+        in [
+            bulk_edit.set_permissions,
+            bulk_edit.rotate,
+            bulk_edit.delete_pages,
+            bulk_edit.edit_pdf,
+            bulk_edit.merge_as_versions,
+            bulk_edit.remove_password,
+            bulk_edit.run_workflow,
+        ]
+    ) or (method == bulk_edit.edit_pdf and parameters.get("update_document")):
         has_perms = has_perms and user_is_owner_of_all_documents
+
+    # check object delete permissions for methods that delete the documents,
+    # which only the owner has unless delete permissions are enabled
+    if method == bulk_edit.delete or (
+        method in [bulk_edit.merge, bulk_edit.split]
+        and parameters.get("delete_originals")
+    ):
+        has_perms = (
+            has_perms
+            and not Document.global_objects.filter(pk__in=documents)
+            .exclude(pk__in=permitted_document_ids(user, perm="delete_document"))
+            .exists()
+        )
 
     # check global add permissions for methods that create documents
     if (

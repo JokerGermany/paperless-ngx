@@ -311,6 +311,28 @@
                 </div>
                 <small class="form-text text-muted text-end d-block" i18n>Edit permissions also grant viewing permissions</small>
               </div>
+              @if (deletePermissionsEnabled()) {
+                <label class="form-label mt-2" i18n>Assign delete permissions</label>
+                <div>
+                  <div class="row mb-1">
+                    <div class="col-lg-3">
+                      <label class="form-label d-block my-2 text-nowrap" i18n>Users:</label>
+                    </div>
+                    <div class="col-lg-9">
+                      <pngx-permissions-user type="delete" formControlName="assign_delete_users"></pngx-permissions-user>
+                    </div>
+                  </div>
+                  <div class="row">
+                    <div class="col-lg-3">
+                      <label class="form-label d-block my-2 text-nowrap" i18n>Groups:</label>
+                    </div>
+                    <div class="col-lg-9">
+                      <pngx-permissions-group type="delete" formControlName="assign_delete_groups"></pngx-permissions-group>
+                    </div>
+                  </div>
+                  <small class="form-text text-muted text-end d-block" i18n>Delete permissions also grant editing and viewing permissions</small>
+                </div>
+              }
             </div>
           </div>
         </div>
@@ -397,6 +419,28 @@
                 </div>
                 <small class="form-text text-muted text-end d-block" i18n>Edit permissions also grant viewing permissions</small>
               </div>
+              @if (deletePermissionsEnabled()) {
+                <label class="form-label mt-2" i18n>Delete permissions</label>
+                <div>
+                  <div class="row mb-1">
+                    <div class="col-lg-3">
+                      <label class="form-label d-block my-2 text-nowrap" i18n>Users:</label>
+                    </div>
+                    <div class="col-lg-9">
+                      <pngx-permissions-user type="delete" formControlName="remove_delete_users"></pngx-permissions-user>
+                    </div>
+                  </div>
+                  <div class="row">
+                    <div class="col-lg-3">
+                      <label class="form-label d-block my-2 text-nowrap" i18n>Groups:</label>
+                    </div>
+                    <div class="col-lg-9">
+                      <pngx-permissions-group type="delete" formControlName="remove_delete_groups"></pngx-permissions-group>
+                    </div>
+                  </div>
+                  <small class="form-text text-muted text-end d-block" i18n>Delete permissions also grant editing and viewing permissions</small>
+                </div>
+              }
             </div>
           </div>
         </div>

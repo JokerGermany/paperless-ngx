@@ -51,7 +51,10 @@ import { DocumentTitlePipe } from 'src/app/pipes/document-title.pipe'
 import { ComponentRouterService } from 'src/app/services/component-router.service'
 import { DocumentListViewService } from 'src/app/services/document-list-view.service'
 import { OpenDocumentsService } from 'src/app/services/open-documents.service'
-import { PermissionsService } from 'src/app/services/permissions.service'
+import {
+  PermissionAction,
+  PermissionsService,
+} from 'src/app/services/permissions.service'
 import { CorrespondentService } from 'src/app/services/rest/correspondent.service'
 import { CustomFieldsService } from 'src/app/services/rest/custom-fields.service'
 import { DocumentTypeService } from 'src/app/services/rest/document-type.service'
@@ -73,6 +76,7 @@ import {
   PdfZoomScale,
 } from '../common/pdf-viewer/pdf-viewer.types'
 import { DocumentDetailComponent } from './document-detail.component'
+import { DocumentVersionDropdownComponent } from './document-version-dropdown/document-version-dropdown.component'
 
 const doc: Document = {
   id: 3,
@@ -2861,6 +2865,34 @@ describe('DocumentDetailComponent', () => {
     expect(component.createDisabled(DataType.StoragePath)).toBeFalsy()
     expect(component.createDisabled(DataType.Tag)).toBeFalsy()
   })
+
+  it.each([false, true])(
+    'should require delete permissions for the document to delete it (%s)',
+    (userCanDelete) => {
+      jest
+        .spyOn(
+          TestBed.inject(PermissionsService),
+          'currentUserHasObjectPermissions'
+        )
+        .mockImplementation(
+          (action) => action !== PermissionAction.Delete || userCanDelete
+        )
+      initNormally()
+
+      expect(component.userCanEdit).toBe(true)
+      expect(component.userCanDelete).toBe(userCanDelete)
+      expect(
+        fixture.debugElement.query(
+          By.css('pngx-page-header .btn-outline-danger')
+        ).nativeElement.disabled
+      ).toBe(!userCanDelete)
+      expect(
+        fixture.debugElement.query(
+          By.directive(DocumentVersionDropdownComponent)
+        ).componentInstance.userCanDelete
+      ).toBe(userCanDelete)
+    }
+  )
 
   it('should expose add permission via userCanAdd getter', () => {
     currentUserCan = true

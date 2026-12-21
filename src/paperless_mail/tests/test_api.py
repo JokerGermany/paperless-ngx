@@ -2,6 +2,7 @@ import json
 from unittest import mock
 
 from django.contrib.auth.models import User
+from django.test import override_settings
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -795,6 +796,7 @@ class TestAPIProcessedMails(DirectoriesMixin, APITestCase):
         returned_ids = {r["id"] for r in response.data["results"]}
         self.assertSetEqual(returned_ids, {pm1.id, pm2.id})
 
+    @override_settings(DELETE_PERMISSIONS_ENABLED=True)
     def test_bulk_delete_processed_mails(self) -> None:
         """
         GIVEN:
@@ -856,6 +858,21 @@ class TestAPIProcessedMails(DirectoriesMixin, APITestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
+    @override_settings(DELETE_PERMISSIONS_ENABLED=False)
+    def test_bulk_delete_ignores_delete_grant_while_not_enabled(self) -> None:
+        mail = ProcessedMailFactory(owner=UserFactory(username="mail_owner"))
+        grant_object(self.user, mail, "delete_processedmail")
+
+        response = self.client.post(
+            f"{self.ENDPOINT}bulk_delete/",
+            data={"mail_ids": [mail.pk]},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertTrue(ProcessedMail.objects.filter(pk=mail.pk).exists())
+
+    @override_settings(DELETE_PERMISSIONS_ENABLED=True)
     def test_bulk_delete_requires_global_delete_permission(self) -> None:
         owner = UserFactory(username="mail_owner")
         requester = UserFactory(username="mail_deleter")

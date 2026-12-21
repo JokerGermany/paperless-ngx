@@ -346,6 +346,9 @@ export class OcrTemplateEditorComponent implements OnInit, OnDestroy {
       }
     }
     const permissions = this.object?.permissions
+    const deletePermissionsEnabled: boolean = this.settingsService.get(
+      SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED
+    )
     this.permissionsForm = this.object
       ? {
           owner: this.object.owner,
@@ -358,6 +361,12 @@ export class OcrTemplateEditorComponent implements OnInit, OnDestroy {
               users: [...(permissions?.change.users ?? [])],
               groups: [...(permissions?.change.groups ?? [])],
             },
+            ...(deletePermissionsEnabled && {
+              delete: {
+                users: [...(permissions?.delete?.users ?? [])],
+                groups: [...(permissions?.delete?.groups ?? [])],
+              },
+            }),
           },
         }
       : {
@@ -379,6 +388,16 @@ export class OcrTemplateEditorComponent implements OnInit, OnDestroy {
                 SETTINGS_KEYS.DEFAULT_PERMS_EDIT_GROUPS
               ),
             },
+            ...(deletePermissionsEnabled && {
+              delete: {
+                users: this.settingsService.get(
+                  SETTINGS_KEYS.DEFAULT_PERMS_DELETE_USERS
+                ),
+                groups: this.settingsService.get(
+                  SETTINGS_KEYS.DEFAULT_PERMS_DELETE_GROUPS
+                ),
+              },
+            }),
           },
         }
     this.initialState = this.editorState()

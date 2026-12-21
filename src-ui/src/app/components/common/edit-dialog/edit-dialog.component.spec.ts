@@ -169,6 +169,8 @@ describe('EditDialogComponent', () => {
     settingsService.set(SETTINGS_KEYS.DEFAULT_PERMS_VIEW_GROUPS, [3])
     settingsService.set(SETTINGS_KEYS.DEFAULT_PERMS_EDIT_USERS, [4])
     settingsService.set(SETTINGS_KEYS.DEFAULT_PERMS_EDIT_GROUPS, [5])
+    settingsService.set(SETTINGS_KEYS.DEFAULT_PERMS_DELETE_USERS, [6])
+    settingsService.set(SETTINGS_KEYS.DEFAULT_PERMS_DELETE_GROUPS, [7])
     component.ngOnInit()
     expect(component.objectForm.get('permissions_form').value.owner).toEqual(11)
     expect(
@@ -181,6 +183,24 @@ describe('EditDialogComponent', () => {
       change: {
         users: [4],
         groups: [5],
+      },
+    })
+    settingsService.set(SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED, true)
+    component.ngOnInit()
+    expect(
+      component.objectForm.get('permissions_form').value.set_permissions
+    ).toEqual({
+      view: {
+        users: [1, 2],
+        groups: [3],
+      },
+      change: {
+        users: [4],
+        groups: [5],
+      },
+      delete: {
+        users: [6],
+        groups: [7],
       },
     })
     // cover optional chaining

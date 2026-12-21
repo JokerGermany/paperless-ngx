@@ -150,7 +150,7 @@
               iconName="trash"
               confirmMessage="Delete this version?"
               i18n-confirmMessage
-              [disabled]="!userIsOwner || !userCanEdit"
+              [disabled]="!userCanDelete || !userCanEdit"
               (confirm)="deleteVersion(version.id)"
               *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.Document }"
             >

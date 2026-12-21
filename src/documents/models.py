@@ -2001,6 +2001,20 @@ class WorkflowAction(models.Model):
         verbose_name=_("grant change permissions to these groups"),
     )
 
+    assign_delete_users = models.ManyToManyField(
+        User,
+        blank=True,
+        related_name="+",
+        verbose_name=_("grant delete permissions to these users"),
+    )
+
+    assign_delete_groups = models.ManyToManyField(
+        Group,
+        blank=True,
+        related_name="+",
+        verbose_name=_("grant delete permissions to these groups"),
+    )
+
     assign_custom_fields = models.ManyToManyField(
         CustomField,
         blank=True,
@@ -2104,6 +2118,20 @@ class WorkflowAction(models.Model):
         blank=True,
         related_name="+",
         verbose_name=_("remove change permissions for these groups"),
+    )
+
+    remove_delete_users = models.ManyToManyField(
+        User,
+        blank=True,
+        related_name="+",
+        verbose_name=_("remove delete permissions for these users"),
+    )
+
+    remove_delete_groups = models.ManyToManyField(
+        Group,
+        blank=True,
+        related_name="+",
+        verbose_name=_("remove delete permissions for these groups"),
     )
 
     remove_all_permissions = models.BooleanField(

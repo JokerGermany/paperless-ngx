@@ -9,6 +9,11 @@ export interface PermissionsObject {
     users: Array<number>
     groups: Array<number>
   }
+  // only if delete permissions are enabled
+  delete?: {
+    users: Array<number>
+    groups: Array<number>
+  }
 }
 
 export interface ObjectWithPermissions extends ObjectWithId {
@@ -17,6 +22,8 @@ export interface ObjectWithPermissions extends ObjectWithId {
   permissions?: PermissionsObject
 
   user_can_change?: boolean
+
+  user_can_delete?: boolean
 
   is_shared_by_requester?: boolean
 }

@@ -1,5 +1,5 @@
 <pngx-page-header [title]="title()" [id]="documentId()">
-  <button type="button" class="btn btn-sm btn-outline-danger me-md-4" (click)="delete()" [disabled]="!userIsOwner" *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.Document }" aria-label="Delete" i18n-aria-label>
+  <button type="button" class="btn btn-sm btn-outline-danger me-md-4" (click)="delete()" [disabled]="!userCanDelete" *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.Document }" aria-label="Delete" i18n-aria-label>
     <pngx-bs-icon width="1.2em" height="1.2em" name="trash"></pngx-bs-icon><span class="d-none d-lg-inline ps-1" i18n>Delete</span>
   </button>
 
@@ -9,6 +9,7 @@
     [selectedVersionId]="selectedVersionId()"
     [userIsOwner]="userIsOwner"
     [userCanEdit]="userCanEdit"
+    [userCanDelete]="userCanDelete"
     (versionSelected)="onVersionSelected($event)"
     (versionsUpdated)="onVersionsUpdated($event)"
   />

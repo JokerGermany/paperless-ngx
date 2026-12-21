@@ -70,6 +70,10 @@ export interface WorkflowAction extends ObjectWithId {
 
   assign_change_groups?: number[] // [Group.id]
 
+  assign_delete_users?: number[] // [User.id]
+
+  assign_delete_groups?: number[] // [Group.id]
+
   assign_custom_fields?: number[] // [CustomField.id]
 
   assign_custom_fields_values?: object
@@ -101,6 +105,10 @@ export interface WorkflowAction extends ObjectWithId {
   remove_change_users?: number[] // [User.id]
 
   remove_change_groups?: number[] // [Group.id]
+
+  remove_delete_users?: number[] // [User.id]
+
+  remove_delete_groups?: number[] // [Group.id]
 
   remove_all_permissions?: boolean
 

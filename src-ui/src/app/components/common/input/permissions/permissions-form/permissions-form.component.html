@@ -72,6 +72,28 @@
         </div>
         <small class="form-text text-muted text-end d-block" i18n>Edit permissions also grant viewing permissions</small>
       </div>
+      @if (deletePermissionsEnabled) {
+        <h6 class="mt-4" i18n>Delete</h6>
+        <div formGroupName="delete">
+          <div class="row mb-1">
+            <div class="col-lg-3">
+              <label class="form-label d-block my-2" i18n>Users:</label>
+            </div>
+            <div class="col-lg-9">
+              <pngx-permissions-user type="delete" formControlName="users"></pngx-permissions-user>
+            </div>
+          </div>
+          <div class="row">
+            <div class="col-lg-3">
+              <label class="form-label d-block my-2" i18n>Groups:</label>
+            </div>
+            <div class="col-lg-9">
+              <pngx-permissions-group type="delete" formControlName="groups"></pngx-permissions-group>
+            </div>
+          </div>
+          <small class="form-text text-muted text-end d-block" i18n>Delete permissions also grant editing and viewing permissions</small>
+        </div>
+      }
     </div>
   </div>
 </ng-template>

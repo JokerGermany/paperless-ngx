@@ -8,6 +8,8 @@ import {
 } from '@angular/forms'
 import { NgbAccordionModule } from '@ng-bootstrap/ng-bootstrap'
 import { NgSelectModule } from '@ng-select/ng-select'
+import { SETTINGS_KEYS } from 'src/app/data/ui-settings'
+import { SettingsService } from 'src/app/services/settings.service'
 import { SelectComponent } from '../../select/select.component'
 import { PermissionsGroupComponent } from '../permissions-group/permissions-group.component'
 import { PermissionsUserComponent } from '../permissions-user/permissions-user.component'
@@ -63,6 +65,34 @@ describe('PermissionsFormComponent', () => {
         change: { users: [], groups: [] },
       },
     })
+  })
+
+  it('should only offer delete permissions if enabled', () => {
+    const permissions = {
+      view: { users: [1], groups: [] },
+      change: { users: [1], groups: [] },
+      delete: { users: [1], groups: [2] },
+    }
+    component.writeValue({ owner: 1, set_permissions: permissions })
+    expect(component.form.value.set_permissions).toEqual({
+      view: permissions.view,
+      change: permissions.change,
+    })
+    expect(fixture.nativeElement.textContent).not.toContain('Delete')
+
+    TestBed.inject(SettingsService).set(
+      SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED,
+      true
+    )
+    fixture = TestBed.createComponent(PermissionsFormComponent)
+    component = fixture.componentInstance
+    fixture.detectChanges()
+
+    component.writeValue({ owner: 1, set_permissions: permissions })
+    expect(component.form.value.set_permissions).toEqual(permissions)
+    expect(fixture.nativeElement.textContent).toContain(
+      'Delete permissions also grant editing and viewing permissions'
+    )
   })
 
   it('should disable form on disabled state change', () => {

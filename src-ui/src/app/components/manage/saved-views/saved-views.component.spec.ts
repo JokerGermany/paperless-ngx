@@ -10,7 +10,10 @@ import { Subject, of, throwError } from 'rxjs'
 import { SavedView } from 'src/app/data/saved-view'
 import { IfPermissionsDirective } from 'src/app/directives/if-permissions.directive'
 import { PermissionsGuard } from 'src/app/guards/permissions.guard'
-import { PermissionsService } from 'src/app/services/permissions.service'
+import {
+  PermissionAction,
+  PermissionsService,
+} from 'src/app/services/permissions.service'
 import { CustomFieldsService } from 'src/app/services/rest/custom-fields.service'
 import { SavedViewService } from 'src/app/services/rest/saved-view.service'
 import { SettingsService } from 'src/app/services/settings.service'
@@ -288,6 +291,34 @@ describe('SavedViewsComponent', () => {
     component.ngOnInit()
     expect(component.page()).toEqual(1)
   })
+
+  it.each([
+    { owner: true, granted: true, expected: ['Permissions', 'Delete'] },
+    { owner: false, granted: true, expected: ['Delete'] },
+    { owner: false, granted: false, expected: [] },
+  ])(
+    'should offer $expected, owner: $owner, delete permissions: $granted',
+    ({ owner, granted, expected }) => {
+      const permissionsService = TestBed.inject(PermissionsService)
+      jest
+        .spyOn(permissionsService, 'currentUserOwnsObject')
+        .mockReturnValue(owner)
+      jest
+        .spyOn(permissionsService, 'currentUserHasObjectPermissions')
+        .mockImplementation(
+          (action) => action !== PermissionAction.Delete || granted
+        )
+      fixture = TestBed.createComponent(SavedViewsComponent)
+      fixture.detectChanges()
+
+      const buttons = Array.from<HTMLButtonElement>(
+        fixture.nativeElement.querySelectorAll('button')
+      ).map((button) => button.textContent.trim())
+      expect(
+        buttons.filter((text) => ['Permissions', 'Delete'].includes(text))
+      ).toEqual(savedViews.flatMap(() => expected))
+    }
+  )
 
   it('should support editing permissions', () => {
     const confirmClicked = new Subject<any>()

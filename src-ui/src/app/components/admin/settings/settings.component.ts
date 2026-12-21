@@ -181,6 +181,8 @@ export class SettingsComponent
     defaultPermsViewGroups: new FormControl(null),
     defaultPermsEditUsers: new FormControl(null),
     defaultPermsEditGroups: new FormControl(null),
+    defaultPermsDeleteUsers: new FormControl(null),
+    defaultPermsDeleteGroups: new FormControl(null),
     useNativePdfViewer: new FormControl(null),
     pdfViewerDefaultZoom: new FormControl(null),
     pdfEditorDefaultEditMode: new FormControl(null),
@@ -223,6 +225,10 @@ export class SettingsComponent
 
   get aiEnabled(): boolean {
     return this.settings.get(SETTINGS_KEYS.AI_ENABLED)
+  }
+
+  get deletePermissionsEnabled(): boolean {
+    return this.settings.get(SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED)
   }
 
   public readonly documentDetailFieldOptions = documentDetailFieldOptions
@@ -396,6 +402,12 @@ export class SettingsComponent
       ),
       defaultPermsEditGroups: this.settings.get(
         SETTINGS_KEYS.DEFAULT_PERMS_EDIT_GROUPS
+      ),
+      defaultPermsDeleteUsers: this.settings.get(
+        SETTINGS_KEYS.DEFAULT_PERMS_DELETE_USERS
+      ),
+      defaultPermsDeleteGroups: this.settings.get(
+        SETTINGS_KEYS.DEFAULT_PERMS_DELETE_GROUPS
       ),
       documentEditingRemoveInboxTags: this.settings.get(
         SETTINGS_KEYS.DOCUMENT_EDITING_REMOVE_INBOX_TAGS
@@ -609,6 +621,14 @@ export class SettingsComponent
     this.settings.set(
       SETTINGS_KEYS.DEFAULT_PERMS_EDIT_GROUPS,
       this.settingsForm.value.defaultPermsEditGroups
+    )
+    this.settings.set(
+      SETTINGS_KEYS.DEFAULT_PERMS_DELETE_USERS,
+      this.settingsForm.value.defaultPermsDeleteUsers
+    )
+    this.settings.set(
+      SETTINGS_KEYS.DEFAULT_PERMS_DELETE_GROUPS,
+      this.settingsForm.value.defaultPermsDeleteGroups
     )
     this.settings.set(
       SETTINGS_KEYS.TAGS_SHOW_HIERARCHY,

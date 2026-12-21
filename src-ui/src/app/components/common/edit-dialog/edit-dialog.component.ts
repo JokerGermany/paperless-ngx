@@ -102,6 +102,18 @@ export abstract class EditDialogComponent<
                 SETTINGS_KEYS.DEFAULT_PERMS_EDIT_GROUPS
               ),
             },
+            ...(this.settingsService.get(
+              SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED
+            ) && {
+              delete: {
+                users: this.settingsService.get(
+                  SETTINGS_KEYS.DEFAULT_PERMS_DELETE_USERS
+                ),
+                groups: this.settingsService.get(
+                  SETTINGS_KEYS.DEFAULT_PERMS_DELETE_GROUPS
+                ),
+              },
+            }),
           },
         },
       })

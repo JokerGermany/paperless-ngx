@@ -371,6 +371,13 @@ export class MailComponent
     )
   }
 
+  userCanDelete(obj: ObjectWithPermissions): boolean {
+    return this.permissionsService.currentUserHasObjectPermissions(
+      PermissionAction.Delete,
+      obj
+    )
+  }
+
   userIsOwner(obj: ObjectWithPermissions): boolean {
     return this.permissionsService.currentUserOwnsObject(obj)
   }

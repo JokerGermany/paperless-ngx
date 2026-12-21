@@ -25,6 +25,7 @@ class TestApiUiSettings(DirectoriesMixin, APITestCase):
         APP_TITLE=None,
         APP_LOGO=None,
         AUDIT_LOG_ENABLED=True,
+        DELETE_PERMISSIONS_ENABLED=False,
         EMPTY_TRASH_DELAY=30,
         ENABLE_UPDATE_CHECK="default",
         EMAIL_ENABLED=False,
@@ -59,6 +60,7 @@ class TestApiUiSettings(DirectoriesMixin, APITestCase):
                     "backend_setting": "default",
                 },
                 "email_enabled": False,
+                "delete_permissions_enabled": False,
                 "ai_enabled": False,
                 "remote_ocr": {
                     "configured": False,

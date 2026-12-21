@@ -247,6 +247,14 @@ export const PaperlessConfigOptions: ConfigOption[] = [
     category: ConfigCategory.General,
   },
   {
+    key: 'delete_permissions_enabled',
+    title: $localize`Enable Delete Permissions`,
+    type: ConfigOptionType.Boolean,
+    config_key: 'PAPERLESS_DELETE_PERMISSIONS_ENABLED',
+    category: ConfigCategory.General,
+    note: $localize`Allows owners to grant other users and groups permission to delete individual objects. Otherwise only the owner can delete them.`,
+  },
+  {
     key: 'barcodes_enabled',
     title: $localize`Enable Barcodes`,
     type: ConfigOptionType.Boolean,
@@ -453,6 +461,7 @@ export interface PaperlessConfig extends ObjectWithId {
   user_args: object
   app_logo: string
   app_title: string
+  delete_permissions_enabled: boolean
   barcodes_enabled: boolean
   barcode_enable_tiff_support: boolean
   barcode_string: string

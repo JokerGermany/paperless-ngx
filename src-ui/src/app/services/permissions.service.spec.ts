@@ -455,6 +455,49 @@ describe('PermissionsService', () => {
     ).toBeTruthy()
   })
 
+  it('correctly checks object delete permissions', () => {
+    const grantedDelete = (grantees: { users?: number[]; groups?: number[] }) =>
+      ({
+        ...docUserEditGranted,
+        permissions: {
+          ...docUserEditGranted.permissions,
+          delete: { users: [], groups: [], ...grantees },
+        },
+      }) as Document
+    const canDelete = (doc: Document) =>
+      !!permissionsService.currentUserHasObjectPermissions(
+        PermissionAction.Delete,
+        doc
+      )
+
+    permissionsService.initialize([], {
+      id: 1,
+      username: 'testuser',
+      groups: [1],
+    })
+
+    expect(canDelete(docUnowned)).toBe(true)
+    expect(canDelete(docOwned)).toBe(true)
+    expect(canDelete(docNotOwned)).toBe(false)
+    // permissions don't include delete unless it is enabled
+    expect(canDelete(docUserEditGranted)).toBe(false)
+    expect(canDelete(grantedDelete({}))).toBe(false)
+    expect(canDelete(grantedDelete({ users: [2], groups: [2] }))).toBe(false)
+    expect(canDelete(grantedDelete({ users: [1] }))).toBe(true)
+    expect(canDelete(grantedDelete({ groups: [1] }))).toBe(true)
+    // without full permissions
+    expect(canDelete({ ...docNotOwned, user_can_change: true })).toBe(false)
+    expect(canDelete({ ...docNotOwned, user_can_delete: true })).toBe(true)
+
+    permissionsService.initialize([], {
+      id: 1,
+      username: 'testuser',
+      is_superuser: true,
+    })
+
+    expect(canDelete(docNotOwned)).toBe(true)
+  })
+
   it('correctly checks admin status', () => {
     permissionsService.initialize([], {
       username: 'testuser',

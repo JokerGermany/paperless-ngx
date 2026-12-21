@@ -5,6 +5,7 @@ import math
 import re
 from datetime import datetime
 from datetime import timedelta
+from functools import cached_property
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import NotRequired
@@ -82,6 +83,8 @@ from documents.permissions import PermissionAction
 from documents.permissions import PermissionGrantees
 from documents.permissions import PermissionGranteesUpdate
 from documents.permissions import PermissionsSpec
+from documents.permissions import delete_permissions_enabled
+from documents.permissions import enabled_permission_actions
 from documents.permissions import get_document_count_filter_for_user
 from documents.permissions import get_permission_grantees
 from documents.permissions import has_perms_owner_aware
@@ -250,11 +253,12 @@ class SetPermissionsMixin:
         return groups
 
     def validate_set_permissions(self, set_permissions=None) -> PermissionsSpec:
+        actions = enabled_permission_actions()
         permissions_dict: dict[PermissionAction, PermissionGranteesUpdate] = {
-            action: {} for action in PERMISSION_ACTIONS
+            action: {} for action in actions
         }
         if set_permissions is not None:
-            for action in PERMISSION_ACTIONS:
+            for action in actions:
                 if action in set_permissions:
                     if "users" in set_permissions[action]:
                         users = set_permissions[action]["users"]
@@ -298,6 +302,7 @@ class PermissionSetSerializer(serializers.Serializer[dict[str, Any]]):
 class SetPermissionsSerializer(serializers.Serializer[dict[str, Any]]):
     view = PermissionSetSerializer(required=False)
     change = PermissionSetSerializer(required=False)
+    delete = PermissionSetSerializer(required=False)
 
     def to_internal_value(self, data):
         if isinstance(data, dict):
@@ -305,6 +310,10 @@ class SetPermissionsSerializer(serializers.Serializer[dict[str, Any]]):
             if unknown_keys:
                 raise serializers.ValidationError(
                     {key: "Unknown permission action." for key in sorted(unknown_keys)},
+                )
+            if "delete" in data and not delete_permissions_enabled():
+                raise serializers.ValidationError(
+                    {"delete": "Delete permissions are not enabled."},
                 )
         return super().to_internal_value(data)
 
@@ -321,6 +330,7 @@ class OwnedObjectSerializer(
             try:
                 if self.full_perms:
                     self.fields.pop("user_can_change")
+                    self.fields.pop("user_can_delete")
                     self.fields.pop("is_shared_by_requester")
                 else:
                     self.fields.pop("permissions")
@@ -357,6 +367,20 @@ class OwnedObjectSerializer(
                         },
                     },
                 },
+                "delete": {
+                    "type": "object",
+                    "description": "Only present if delete permissions are enabled.",
+                    "properties": {
+                        "users": {
+                            "type": "array",
+                            "items": {"type": "integer"},
+                        },
+                        "groups": {
+                            "type": "array",
+                            "items": {"type": "integer"},
+                        },
+                    },
+                },
             },
         },
     )
@@ -368,6 +392,22 @@ class OwnedObjectSerializer(
         return get_permission_grantees(type(obj), [obj.pk])[obj.pk]
 
     def get_user_can_change(self, obj) -> bool:
+        return self._user_has_object_permission(obj, "change")
+
+    def get_user_can_delete(self, obj: Any) -> bool:
+        return self._user_has_object_permission(obj, "delete")
+
+    @cached_property
+    def _delete_permissions_enabled(self) -> bool:
+        # Read once for all of the objects in a list
+        return delete_permissions_enabled()
+
+    @cached_property
+    def _permission_checker(self) -> ObjectPermissionChecker:
+        # Fetches the permissions of an object once, however many are checked
+        return ObjectPermissionChecker(self.user)
+
+    def _user_has_object_permission(self, obj: Any, action: PermissionAction) -> bool:
         if obj.owner is None or obj.owner == self.user:
             return True
         if self.user is None:
@@ -383,19 +423,23 @@ class OwnedObjectSerializer(
         # which would otherwise query the permission tables once per row.
         grantees_by_pk = self.context.get("permission_grantees")
         if grantees_by_pk is not None:
-            change = grantees_by_pk.get(obj.pk, {}).get("change")
-            if change is None:
+            grantees = grantees_by_pk.get(obj.pk, {}).get(action)
+            if grantees is None:
                 return False
-            if self.user.pk in change["users"]:
+            if self.user.pk in grantees["users"]:
                 return True
             user_group_ids = getattr(self, "_user_group_ids", None)
             if user_group_ids is None:
                 user_group_ids = set(self.user.groups.values_list("id", flat=True))
                 self._user_group_ids = user_group_ids
-            return bool(user_group_ids.intersection(change["groups"]))
+            return bool(user_group_ids.intersection(grantees["groups"]))
 
-        checker = ObjectPermissionChecker(self.user)
-        return checker.has_perm(f"change_{obj.__class__.__name__.lower()}", obj)
+        if action == "delete" and not self._delete_permissions_enabled:
+            return False
+        return self._permission_checker.has_perm(
+            f"{action}_{obj.__class__.__name__.lower()}",
+            obj,
+        )
 
     @staticmethod
     def get_shared_object_pks(objects: Iterable):
@@ -439,6 +483,7 @@ class OwnedObjectSerializer(
 
     permissions = SerializerMethodField(read_only=True, required=False)
     user_can_change = SerializerMethodField(read_only=True, required=False)
+    user_can_delete = SerializerMethodField(read_only=True, required=False)
     is_shared_by_requester = SerializerMethodField(read_only=True, required=False)
 
     set_permissions = SetPermissionsSerializer(
@@ -540,6 +585,7 @@ class CorrespondentSerializer(MatchingModelSerializer, OwnedObjectSerializer):
             "owner",
             "permissions",
             "user_can_change",
+            "user_can_delete",
             "set_permissions",
         )
 
@@ -558,6 +604,7 @@ class DocumentTypeSerializer(MatchingModelSerializer, OwnedObjectSerializer):
             "owner",
             "permissions",
             "user_can_change",
+            "user_can_delete",
             "set_permissions",
         )
 
@@ -654,6 +701,7 @@ class TagSerializer(MatchingModelSerializer, OwnedObjectSerializer):
             "owner",
             "permissions",
             "user_can_change",
+            "user_can_delete",
             "set_permissions",
             "parent",
             "children",
@@ -1287,6 +1335,7 @@ class DocumentSerializer(
             "owner",
             "permissions",
             "user_can_change",
+            "user_can_delete",
             "is_shared_by_requester",
             "set_permissions",
             "notes",
@@ -1396,6 +1445,7 @@ class SavedViewSerializer(OwnedObjectSerializer):
             "owner",
             "permissions",
             "user_can_change",
+            "user_can_delete",
             "set_permissions",
         ]
 
@@ -2645,6 +2695,7 @@ class StoragePathSerializer(MatchingModelSerializer, OwnedObjectSerializer):
             "owner",
             "permissions",
             "user_can_change",
+            "user_can_delete",
             "set_permissions",
         )
 
@@ -3362,6 +3413,8 @@ class WorkflowActionSerializer(serializers.ModelSerializer[WorkflowAction]):
             "assign_view_groups",
             "assign_change_users",
             "assign_change_groups",
+            "assign_delete_users",
+            "assign_delete_groups",
             "assign_custom_fields",
             "assign_custom_fields_values",
             "remove_all_tags",
@@ -3381,6 +3434,8 @@ class WorkflowActionSerializer(serializers.ModelSerializer[WorkflowAction]):
             "remove_view_groups",
             "remove_change_users",
             "remove_change_groups",
+            "remove_delete_users",
+            "remove_delete_groups",
             "email",
             "webhook",
             "passwords",
@@ -3627,6 +3682,8 @@ class WorkflowSerializer(serializers.ModelSerializer[Workflow]):
                 assign_view_groups = action.pop("assign_view_groups", None)
                 assign_change_users = action.pop("assign_change_users", None)
                 assign_change_groups = action.pop("assign_change_groups", None)
+                assign_delete_users = action.pop("assign_delete_users", None)
+                assign_delete_groups = action.pop("assign_delete_groups", None)
                 assign_custom_fields = action.pop("assign_custom_fields", None)
                 remove_tags = action.pop("remove_tags", None)
                 remove_correspondents = action.pop("remove_correspondents", None)
@@ -3638,6 +3695,8 @@ class WorkflowSerializer(serializers.ModelSerializer[Workflow]):
                 remove_view_groups = action.pop("remove_view_groups", None)
                 remove_change_users = action.pop("remove_change_users", None)
                 remove_change_groups = action.pop("remove_change_groups", None)
+                remove_delete_users = action.pop("remove_delete_users", None)
+                remove_delete_groups = action.pop("remove_delete_groups", None)
 
                 email_data = action.pop("email", None)
                 webhook_data = action.pop("webhook", None)
@@ -3677,6 +3736,10 @@ class WorkflowSerializer(serializers.ModelSerializer[Workflow]):
                     action_instance.assign_change_users.set(assign_change_users)
                 if assign_change_groups is not None:
                     action_instance.assign_change_groups.set(assign_change_groups)
+                if assign_delete_users is not None:
+                    action_instance.assign_delete_users.set(assign_delete_users)
+                if assign_delete_groups is not None:
+                    action_instance.assign_delete_groups.set(assign_delete_groups)
                 if assign_custom_fields is not None:
                     action_instance.assign_custom_fields.set(assign_custom_fields)
                 if remove_tags is not None:
@@ -3699,6 +3762,10 @@ class WorkflowSerializer(serializers.ModelSerializer[Workflow]):
                     action_instance.remove_change_users.set(remove_change_users)
                 if remove_change_groups is not None:
                     action_instance.remove_change_groups.set(remove_change_groups)
+                if remove_delete_users is not None:
+                    action_instance.remove_delete_users.set(remove_delete_users)
+                if remove_delete_groups is not None:
+                    action_instance.remove_delete_groups.set(remove_delete_groups)
 
                 set_actions.append(action_instance)
 
@@ -4045,6 +4112,7 @@ class OcrTemplateSerializer(MatchRuleSerializer, OwnedObjectSerializer):
             "owner",
             "permissions",
             "user_can_change",
+            "user_can_delete",
             "set_permissions",
         ]
         read_only_fields = ["created", "updated"]

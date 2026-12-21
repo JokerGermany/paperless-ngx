@@ -331,7 +331,10 @@ export abstract class ManagementListComponent<T extends MatchingModel>
   }
 
   userCanDelete(object: ObjectWithPermissions): boolean {
-    return this.permissionsService.currentUserOwnsObject(object)
+    return this.permissionsService.currentUserHasObjectPermissions(
+      this.PermissionAction.Delete,
+      object
+    )
   }
 
   userCanEdit(object: ObjectWithPermissions): boolean {
@@ -344,12 +347,13 @@ export abstract class ManagementListComponent<T extends MatchingModel>
   userCanBulkEdit(action: PermissionAction): boolean {
     if (!this.permissionsService.currentUserCan(action, this.permissionType))
       return false
-    let ownsAll: boolean = true
     const objects = this.data().filter((o) => this.selectedObjects.has(o.id))
-    ownsAll = objects.every((o) =>
-      this.permissionsService.currentUserOwnsObject(o)
+    // Only owners can change permissions in bulk
+    return objects.every((o) =>
+      action === PermissionAction.Delete
+        ? this.userCanDelete(o)
+        : this.permissionsService.currentUserOwnsObject(o)
     )
-    return ownsAll
   }
 
   protected getSelectableIDs(objects: T[]): number[] {

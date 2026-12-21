@@ -305,7 +305,7 @@ describe('SettingsComponent', () => {
     expect(toastErrorSpy).toHaveBeenCalled()
     expect(storeSpy).toHaveBeenCalled()
     expect(appearanceSettingsSpy).not.toHaveBeenCalled()
-    expect(setSpy).toHaveBeenCalledTimes(34)
+    expect(setSpy).toHaveBeenCalledTimes(36)
     expect(setSpy).toHaveBeenCalledWith(SETTINGS_KEYS.SIDEBAR_HIDDEN_ITEMS, [
       HideableSidebarItemID.Workflows,
     ])
@@ -315,6 +315,34 @@ describe('SettingsComponent', () => {
     component.saveSettings()
     expect(toastSpy).toHaveBeenCalled()
     expect(appearanceSettingsSpy).toHaveBeenCalled()
+  })
+
+  it('should only offer default delete permissions if enabled', () => {
+    const text = () => fixture.nativeElement.textContent
+    completeSetup()
+    component.activeNavID.set(component.SettingsNavIDs.Permissions)
+    fixture.detectChanges()
+    expect(text()).toContain('Default Edit Permissions')
+    expect(text()).not.toContain('Default Delete Permissions')
+
+    settingsService.set(SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED, true)
+    completeSetup()
+    component.activeNavID.set(component.SettingsNavIDs.Permissions)
+    fixture.detectChanges()
+    expect(text()).toContain('Default Delete Permissions')
+
+    component.settingsForm.patchValue({
+      defaultPermsDeleteUsers: [1],
+      defaultPermsDeleteGroups: [2],
+    })
+    jest.spyOn(settingsService, 'storeSettings').mockReturnValueOnce(of(true))
+    component.saveSettings()
+    expect(
+      settingsService.get(SETTINGS_KEYS.DEFAULT_PERMS_DELETE_USERS)
+    ).toEqual([1])
+    expect(
+      settingsService.get(SETTINGS_KEYS.DEFAULT_PERMS_DELETE_GROUPS)
+    ).toEqual([2])
   })
 
   it('should offer reload if settings changes require', () => {

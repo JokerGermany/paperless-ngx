@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { FormsModule, ReactiveFormsModule } from '@angular/forms'
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
 import { of } from 'rxjs'
+import { PermissionsService } from 'src/app/services/permissions.service'
 import { DocumentService } from 'src/app/services/rest/document.service'
 import { MergeConfirmDialogComponent } from './merge-confirm-dialog.component'
 
@@ -77,5 +78,30 @@ describe('MergeConfirmDialogComponent', () => {
     component.ngOnInit()
 
     expect(component.getDocument(2)).toEqual({ id: 2, name: 'Document 2' })
+  })
+
+  it('should require delete permissions for all documents to delete originals', () => {
+    TestBed.inject(PermissionsService).initialize([], {
+      id: 1,
+      username: 'user1',
+    })
+    const deleteSwitch: HTMLInputElement = fixture.nativeElement.querySelector(
+      '#deleteOriginalsSwitch'
+    )
+
+    component.documents.set([
+      { id: 1, owner: 1 },
+      { id: 2, owner: 2, user_can_change: true, user_can_delete: false },
+    ])
+    fixture.detectChanges()
+    expect(component.userCanDeleteAllDocuments).toBe(false)
+
+    component.documents.set([
+      { id: 1, owner: 1 },
+      { id: 2, owner: 2, user_can_change: true, user_can_delete: true },
+    ])
+    fixture.detectChanges()
+    expect(component.userCanDeleteAllDocuments).toBe(true)
+    expect(deleteSwitch).not.toBeNull()
   })
 })

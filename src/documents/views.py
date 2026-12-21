@@ -186,6 +186,7 @@ from documents.permissions import TrashPermissions
 from documents.permissions import ViewDocumentsPermissions
 from documents.permissions import ViewOcrTemplatesPermissions
 from documents.permissions import annotate_document_count_for_related_queryset
+from documents.permissions import delete_permissions_enabled
 from documents.permissions import get_document_count_filter_for_user
 from documents.permissions import get_permission_grantees
 from documents.permissions import has_document_operation_permissions
@@ -646,6 +647,11 @@ class TagViewSet(PermissionsAwareDocumentCountMixin, ModelViewSet[Tag]):
         context["document_count_filter"] = self.get_document_count_filter()
         if hasattr(self, "_children_map"):
             context["children_map"] = self._children_map
+            # The page only holds the top level, its descendants are nested in it
+            grantees = context["permission_grantees"]
+            grantees.update(
+                get_permission_grantees(Tag, self._hierarchy.descendants(grantees)),
+            )
         return context
 
     def list(self, request, *args, **kwargs):
@@ -657,7 +663,8 @@ class TagViewSet(PermissionsAwareDocumentCountMixin, ModelViewSet[Tag]):
         queryset = queryset.order_by(*ordering)
 
         all_tags = list(queryset)
-        descendant_pks = Tag.get_hierarchy().descendants(t.pk for t in all_tags)
+        self._hierarchy = Tag.get_hierarchy()
+        descendant_pks = self._hierarchy.descendants(t.pk for t in all_tags)
 
         if descendant_pks:
             user = getattr(getattr(self, "request", None), "user", None)
@@ -4356,6 +4363,8 @@ class UiSettingsView(GenericAPIView[Any]):
 
         ui_settings["email_enabled"] = settings.EMAIL_ENABLED
 
+        ui_settings["delete_permissions_enabled"] = delete_permissions_enabled()
+
         ai_config = AIConfig()
 
         ui_settings["ai_enabled"] = ai_config.ai_enabled
@@ -5362,13 +5371,14 @@ class BulkEditObjectsView(PassUserMixin):
 
         if not user.is_superuser:
             perm = f"documents.{perm_codename}"
-            # Limited to the owner (or unowned), same as documents, see BulkEditView
-            has_perms = (
-                user.has_perm(perm)
-                and not objs.exclude(
-                    Q(owner=user) | Q(owner__isnull=True),
-                ).exists()
+            # Same as documents, see BulkEditView: setting permissions is limited to
+            # the owner (or unowned), deleting requires object delete permissions
+            permitted = (
+                Q(owner=user) | Q(owner__isnull=True)
+                if operation == "set_permissions"
+                else Q(pk__in=permitted_object_ids(user, object_class, perm_codename))
             )
+            has_perms = user.has_perm(perm) and not objs.exclude(permitted).exists()
 
             if not has_perms:
                 return HttpResponseForbidden("Insufficient permissions")
@@ -5922,7 +5932,10 @@ class TrashView(ListModelMixin, PassUserMixin):
     serializer_class = TrashSerializer
 
     class _TrashPermittedObjectsFilter(PermittedObjectsFilter):
-        include_granted = False
+        # Lists what post() allows the user to restore or permanently delete, so
+        # being able to view a document is not enough to see it in the trash
+        perm_codename = "delete_document"
+        include_deleted = True
         parent_field = "root_document"
 
     filter_backends = (_TrashPermittedObjectsFilter,)

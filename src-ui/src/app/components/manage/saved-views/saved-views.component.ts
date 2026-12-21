@@ -280,6 +280,13 @@ export class SavedViewsComponent
   }
 
   public canDeleteSavedView(view: SavedView): boolean {
+    return this.permissionsService.currentUserHasObjectPermissions(
+      PermissionAction.Delete,
+      view
+    )
+  }
+
+  public ownsSavedView(view: SavedView): boolean {
     return this.permissionsService.currentUserOwnsObject(view)
   }
 

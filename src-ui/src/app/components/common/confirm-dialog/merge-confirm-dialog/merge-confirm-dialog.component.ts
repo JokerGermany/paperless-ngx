@@ -11,7 +11,10 @@ import { BootstrapIconComponent } from 'src/app/components/common/bootstrap-icon
 import { Document } from 'src/app/data/document'
 import { CorrespondentNamePipe } from 'src/app/pipes/correspondent-name.pipe'
 import { CustomDatePipe } from 'src/app/pipes/custom-date.pipe'
-import { PermissionsService } from 'src/app/services/permissions.service'
+import {
+  PermissionAction,
+  PermissionsService,
+} from 'src/app/services/permissions.service'
 import { DocumentService } from 'src/app/services/rest/document.service'
 import { ConfirmDialogComponent } from '../confirm-dialog.component'
 
@@ -65,9 +68,12 @@ export class MergeConfirmDialogComponent
     return this.documents().find((d) => d.id === documentID)
   }
 
-  get userOwnsAllDocuments(): boolean {
+  get userCanDeleteAllDocuments(): boolean {
     return this.documents().every((d) =>
-      this.permissionService.currentUserOwnsObject(d)
+      this.permissionService.currentUserHasObjectPermissions(
+        PermissionAction.Delete,
+        d
+      )
     )
   }
 }

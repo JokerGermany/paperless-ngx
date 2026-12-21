@@ -16,8 +16,10 @@ import {
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
 import { catchError, map, of } from 'rxjs'
 import { ObjectWithPermissions } from 'src/app/data/object-with-permissions'
+import { SETTINGS_KEYS } from 'src/app/data/ui-settings'
 import { User } from 'src/app/data/user'
 import { UserService } from 'src/app/services/rest/user.service'
+import { SettingsService } from 'src/app/services/settings.service'
 import { ToastService } from 'src/app/services/toast.service'
 import { PermissionsFormComponent } from '../input/permissions/permissions-form/permissions-form.component'
 import { SwitchComponent } from '../input/switch/switch.component'
@@ -37,6 +39,7 @@ export class PermissionsDialogComponent {
   activeModal = inject(NgbActiveModal)
   private userService = inject(UserService)
   private toastService = inject(ToastService)
+  private settingsService = inject(SettingsService)
 
   readonly users = toSignal(
     this.userService.listAll().pipe(
@@ -91,6 +94,14 @@ export class PermissionsDialogComponent {
           users: [],
           groups: [],
         },
+        ...(this.settingsService.get(
+          SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED
+        ) && {
+          delete: {
+            users: [],
+            groups: [],
+          },
+        }),
       },
     }
   }

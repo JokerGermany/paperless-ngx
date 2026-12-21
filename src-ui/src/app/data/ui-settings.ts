@@ -96,6 +96,10 @@ export const SETTINGS_KEYS = {
   DEFAULT_PERMS_VIEW_GROUPS: 'general-settings:permissions:default-view-groups',
   DEFAULT_PERMS_EDIT_USERS: 'general-settings:permissions:default-edit-users',
   DEFAULT_PERMS_EDIT_GROUPS: 'general-settings:permissions:default-edit-groups',
+  DEFAULT_PERMS_DELETE_USERS:
+    'general-settings:permissions:default-delete-users',
+  DEFAULT_PERMS_DELETE_GROUPS:
+    'general-settings:permissions:default-delete-groups',
   TAGS_SHOW_HIERARCHY: 'general-settings:tags:show-hierarchy',
   DOCUMENT_EDITING_REMOVE_INBOX_TAGS:
     'general-settings:document-editing:remove-inbox-tags',
@@ -115,6 +119,7 @@ export const SETTINGS_KEYS = {
   GMAIL_OAUTH_URL: 'gmail_oauth_url',
   OUTLOOK_OAUTH_URL: 'outlook_oauth_url',
   EMAIL_ENABLED: 'email_enabled',
+  DELETE_PERMISSIONS_ENABLED: 'delete_permissions_enabled',
   AI_ENABLED: 'ai_enabled',
   REMOTE_OCR_CONFIGURED: 'remote_ocr:configured',
   REMOTE_OCR_MODE: 'remote_ocr:mode',
@@ -279,6 +284,16 @@ export const SETTINGS: UiSetting[] = [
     default: [],
   },
   {
+    key: SETTINGS_KEYS.DEFAULT_PERMS_DELETE_USERS,
+    type: 'array',
+    default: [],
+  },
+  {
+    key: SETTINGS_KEYS.DEFAULT_PERMS_DELETE_GROUPS,
+    type: 'array',
+    default: [],
+  },
+  {
     key: SETTINGS_KEYS.DASHBOARD_VIEWS_VISIBLE_IDS,
     type: 'array',
     default: [],
@@ -370,6 +385,11 @@ export const SETTINGS: UiSetting[] = [
   },
   {
     key: SETTINGS_KEYS.EMAIL_ENABLED,
+    type: 'boolean',
+    default: false,
+  },
+  {
+    key: SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED,
     type: 'boolean',
     default: false,
   },

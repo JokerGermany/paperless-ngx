@@ -880,10 +880,22 @@ class TestTrashRestorePermissionBoundary:
         )
         assert response.status_code == HTTPStatus.FORBIDDEN
 
+    @pytest.mark.parametrize(
+        ("delete_permissions_enabled", "expected_status"),
+        [
+            pytest.param(True, HTTPStatus.OK, id="enabled"),
+            pytest.param(False, HTTPStatus.FORBIDDEN, id="disabled"),
+        ],
+    )
     def test_restore_allows_document_with_explicit_delete_permission(
         self,
         rest_api_client,
+        settings,
+        *,
+        delete_permissions_enabled,
+        expected_status,
     ):
+        settings.DELETE_PERMISSIONS_ENABLED = delete_permissions_enabled
         owner = UserFactory(username="owner")
         requester = UserFactory(username="requester")
         grant_global(requester, "delete_document")
@@ -897,9 +909,14 @@ class TestTrashRestorePermissionBoundary:
             {"documents": [doc.pk], "action": "restore"},
             format="json",
         )
-        assert response.status_code == HTTPStatus.OK
+        assert response.status_code == expected_status
 
-    def test_restore_requires_global_delete_permission(self, rest_api_client):
+    def test_restore_requires_global_delete_permission(
+        self,
+        rest_api_client,
+        settings,
+    ):
+        settings.DELETE_PERMISSIONS_ENABLED = True
         owner = UserFactory(username="owner")
         requester = UserFactory(username="requester")
         rest_api_client.force_authenticate(user=requester)
@@ -920,21 +937,30 @@ class TestTrashRestorePermissionBoundary:
 class TestTrashViewExcludesExplicitlyGrantedDocuments:
     """
     Regression test pinning TrashView's use of
-    ``_TrashPermittedObjectsFilter`` (``include_granted = False``). If that
-    flag were ever flipped to the default ``True``, or the subclass removed
-    in favor of the base ``PermittedObjectsFilter``, a trashed document
+    ``_TrashPermittedObjectsFilter`` (``perm_codename = "delete_document"``).
+    If that were ever reset to the default view permission, or the subclass
+    removed in favor of the base ``PermittedObjectsFilter``, a trashed document
     would leak into ``/api/trash/`` results for any user holding an
-    explicit guardian grant on it, even though they are neither the owner
-    nor a superuser.
+    explicit guardian grant to view or change it, even though they are neither
+    the owner nor a superuser. Delete grants are covered in
+    ``test_delete_permissions.py``.
     """
 
-    def test_explicit_grant_does_not_leak_trashed_document(self, rest_api_client):
+    @pytest.mark.parametrize("delete_permissions_enabled", [False, True])
+    def test_explicit_grant_does_not_leak_trashed_document(
+        self,
+        rest_api_client,
+        settings,
+        *,
+        delete_permissions_enabled,
+    ):
+        settings.DELETE_PERMISSIONS_ENABLED = delete_permissions_enabled
         owner = UserFactory(username="trash_owner")
         grantee = UserFactory(username="trash_grantee")
         grant_global(grantee, "view_document")
         doc = DocumentFactory(owner=owner)
         doc.delete()  # soft delete
-        grant_object(grantee, doc, "view_document")
+        grant_object(grantee, doc, "view_document", "change_document")
 
         rest_api_client.force_authenticate(user=grantee)
         response = rest_api_client.get("/api/trash/")

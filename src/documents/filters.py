@@ -1142,11 +1142,14 @@ class PermittedObjectsFilter(BaseFilterBackend):
 
     Set ``include_granted = False`` on a subclass for endpoints that
     intentionally only show owned/unowned objects regardless of explicit
-    shares (e.g. ``TrashView``).
+    shares, or ``perm_codename`` for those that require another permission
+    than view (e.g. ``TrashView``).
     """
 
     include_granted: bool = True
     perm_codename: str | None = None
+    # Whether a grant on a soft-deleted object counts, see permitted_object_ids
+    include_deleted: bool = False
     # A self-referencing foreign key whose target authorizes a row, so a row is
     # judged by its parent's owner and grants (``Document.root_document``).
     parent_field: str | None = None
@@ -1176,6 +1179,7 @@ class PermittedObjectsFilter(BaseFilterBackend):
                 request.user,
                 model,
                 perm,
+                include_deleted=self.include_deleted,
                 parent_field=self.parent_field,
             ),
         )

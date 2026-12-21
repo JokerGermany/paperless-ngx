@@ -139,14 +139,7 @@ export class OcrTemplatesComponent
   }
 
   deleteTemplate(template: OcrTemplate) {
-    if (
-      !this.permissionsService.currentUserCan(
-        PermissionAction.Delete,
-        PermissionType.OcrTemplate
-      ) ||
-      !this.permissionsService.currentUserOwnsObject(template)
-    )
-      return
+    if (!this.userCanDelete(template)) return
     const modal = this.modalService.open(ConfirmDialogComponent, {
       backdrop: 'static',
     })
@@ -175,6 +168,19 @@ export class OcrTemplatesComponent
         },
       })
     })
+  }
+
+  userCanDelete(template: OcrTemplate): boolean {
+    return (
+      this.permissionsService.currentUserCan(
+        PermissionAction.Delete,
+        PermissionType.OcrTemplate
+      ) &&
+      this.permissionsService.currentUserHasObjectPermissions(
+        PermissionAction.Delete,
+        template
+      )
+    )
   }
 
   userCanEdit(template: OcrTemplate): boolean {

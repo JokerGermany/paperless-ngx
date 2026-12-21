@@ -607,6 +607,33 @@ describe('OcrTemplateEditorComponent', () => {
     )
   })
 
+  it('should include delete permissions if enabled', () => {
+    const settingsService = TestBed.inject(SettingsService)
+    settingsService.set(SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED, true)
+    settingsService.set(SETTINGS_KEYS.DEFAULT_PERMS_DELETE_USERS, [5])
+    settingsService.set(SETTINGS_KEYS.DEFAULT_PERMS_DELETE_GROUPS, [6])
+    component.ngOnInit()
+    expect(component.permissionsForm.set_permissions.delete).toEqual({
+      users: [5],
+      groups: [6],
+    })
+
+    component.object = {
+      ...component.template,
+      id: 3,
+      owner: 1,
+      permissions: {
+        view: { users: [2], groups: [] },
+        change: { users: [2], groups: [] },
+        delete: { users: [2], groups: [] },
+      },
+    }
+    component.ngOnInit()
+    expect(component.permissionsForm.set_permissions).toEqual(
+      component.object.permissions
+    )
+  })
+
   it.each([
     { owner: 1, selected: 1, disabled: false },
     { owner: 2, selected: 2, disabled: true },

@@ -5,7 +5,9 @@ import { FormsModule, ReactiveFormsModule } from '@angular/forms'
 import { NgbActiveModal, NgbModule } from '@ng-bootstrap/ng-bootstrap'
 import { NgSelectModule } from '@ng-select/ng-select'
 import { of, throwError } from 'rxjs'
+import { SETTINGS_KEYS } from 'src/app/data/ui-settings'
 import { UserService } from 'src/app/services/rest/user.service'
+import { SettingsService } from 'src/app/services/settings.service'
 import { ToastService } from 'src/app/services/toast.service'
 import { PermissionsFormComponent } from '../input/permissions/permissions-form/permissions-form.component'
 import { PermissionsGroupComponent } from '../input/permissions/permissions-group/permissions-group.component'
@@ -111,6 +113,18 @@ describe('PermissionsDialogComponent', () => {
     })
     component.form.get('permissions_form').setValue(set_permissions)
     expect(component.permissions).toEqual(set_permissions)
+  })
+
+  it('should include delete permissions if enabled', () => {
+    TestBed.inject(SettingsService).set(
+      SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED,
+      true
+    )
+    expect(component.permissions.set_permissions).toEqual({
+      view: { users: [], groups: [] },
+      change: { users: [], groups: [] },
+      delete: { users: [], groups: [] },
+    })
   })
 
   it('should close modal on cancel', () => {

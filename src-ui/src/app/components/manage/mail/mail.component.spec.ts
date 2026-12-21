@@ -22,7 +22,10 @@ import { IfOwnerDirective } from 'src/app/directives/if-owner.directive'
 import { IfPermissionsDirective } from 'src/app/directives/if-permissions.directive'
 import { PermissionsGuard } from 'src/app/guards/permissions.guard'
 import { CustomDatePipe } from 'src/app/pipes/custom-date.pipe'
-import { PermissionsService } from 'src/app/services/permissions.service'
+import {
+  PermissionAction,
+  PermissionsService,
+} from 'src/app/services/permissions.service'
 import { MailAccountService } from 'src/app/services/rest/mail-account.service'
 import { MailRuleService } from 'src/app/services/rest/mail-rule.service'
 import { SettingsService } from 'src/app/services/settings.service'
@@ -281,6 +284,25 @@ describe('MailComponent', () => {
     deleteDialog.confirm()
     expect(listAllSpy).toHaveBeenCalled()
     expect(toastInfoSpy).toHaveBeenCalledWith('Deleted mail rule "rule1"')
+  })
+
+  it('should require delete permissions to delete accounts and rules', () => {
+    const deleteButtons = () =>
+      Array.from<HTMLButtonElement>(
+        fixture.nativeElement.querySelectorAll('.btn-outline-danger')
+      ).filter((button) => button.textContent.trim() === 'Delete')
+    jest
+      .spyOn(permissionsService, 'currentUserOwnsObject')
+      .mockReturnValue(false)
+    completeSetup()
+    expect(deleteButtons()).toHaveLength(mailAccounts.length + mailRules.length)
+    expect(deleteButtons().every((button) => !button.disabled)).toBe(true)
+
+    jest
+      .spyOn(permissionsService, 'currentUserHasObjectPermissions')
+      .mockImplementation((action) => action !== PermissionAction.Delete)
+    completeSetup()
+    expect(deleteButtons().every((button) => button.disabled)).toBe(true)
   })
 
   it('should support edit permissions on mail rule objects', () => {
