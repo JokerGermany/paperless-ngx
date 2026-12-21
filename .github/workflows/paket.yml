@@ -1,0 +1,195 @@
+name: Paket bauen
+
+on:
+  schedule:
+    # GitHub meldet Releases fremder Projekte nicht, daher regelmäßig nachsehen (UTC)
+    - cron: "23 */4 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Paperless-Version, zum Beispiel 3.6.3 (leer = neueste)"
+        type: string
+  push:
+    branches: [paket]
+    paths: ["patches/**", "paket/**", "skripte/**", ".github/workflows/paket.yml"]
+
+permissions: {}
+
+concurrency:
+  group: paket
+
+defaults:
+  run:
+    shell: bash # mit pipefail
+
+env:
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  pruefen:
+    name: Neues Release?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write # nur für "Zeitplan aktiv halten"
+      contents: read
+      issues: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PAPERLESS: paperless-ngx/paperless-ngx
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      neueste: ${{ steps.version.outputs.neueste }}
+      bauen: ${{ steps.version.outputs.bauen }}
+    steps:
+      - name: Zeitplan aktiv halten
+        # In öffentlichen Repos schaltet GitHub Zeitpläne nach 60 Tagen ohne Aktivität ab
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        run: gh api --method PUT "repos/$GH_REPO/actions/workflows/paket.yml/enable"
+
+      - name: Version bestimmen
+        id: version
+        env:
+          EREIGNIS: ${{ github.event_name }}
+          WUNSCH: ${{ inputs.version }}
+        run: |
+          neueste="$(gh api "repos/$PAPERLESS/releases/latest" --jq .tag_name)"
+          neueste="${neueste#v}"
+          version="${WUNSCH:-$neueste}"
+          version="${version#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Ungültige Version"; exit 1; }
+
+          bauen=ja
+          # Das Archiv wird erst einige Zeit nach dem Release hochgeladen
+          archiv="paperless-ngx-v$version.tar.xz"
+          dateien="$(gh api "repos/$PAPERLESS/releases/tags/v$version" --jq '.assets[].name')"
+          offen="$(gh issue list --state open --limit 200 --json title --jq '.[].title' || true)" # in Forks sind Issues anfangs aus
+          if ! grep -qxF "$archiv" <<<"$dateien"; then
+            [[ "$EREIGNIS" != workflow_dispatch ]] || { echo "::error::$archiv gibt es nicht"; exit 1; }
+            echo "$archiv ist noch nicht da, nächster Versuch beim nächsten Lauf"
+            bauen=nein
+          elif [[ "$EREIGNIS" == schedule ]]; then
+            if gh release view "paket-v$version" >/dev/null 2>&1; then
+              echo "Das Paket für $version gibt es schon"
+              bauen=nein
+            elif grep -qxF "Paket für $version ließ sich nicht bauen" <<<"$offen"; then
+              echo "Für $version ist noch ein Issue offen"
+              bauen=nein
+            fi
+          fi
+          {
+            echo "version=$version"
+            echo "neueste=$([[ "$version" == "$neueste" ]] && echo true || echo false)"
+            echo "bauen=$bauen"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  bauen:
+    name: Bauen und testen
+    needs: pruefen
+    if: needs.pruefen.outputs.bauen == 'ja'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # Hier läuft fremder Code (npm, PyPI), deshalb ohne Schreibrechte
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.pruefen.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.x
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+      - name: Systempakete
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends postgresql redis-server libmagic1
+          sudo systemctl stop postgresql redis-server
+      - name: Paket bauen
+        run: bash skripte/bauen.sh "$VERSION"
+      - name: Einspielen, benutzen und entfernen
+        run: sudo env PATH="$PATH" GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" WEGWERF=ja bash skripte/paket_testen.sh "$VERSION"
+      - name: Ergebnis zusammenstellen
+        run: |
+          mkdir ausgabe
+          cp "build/$VERSION/paperless-$VERSION-loeschberechtigungen.tar.gz"{,.sha256} ausgabe/
+          bash skripte/beschreibung.sh "$VERSION" | tee ausgabe/beschreibung.md >>"$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: paket
+          path: ausgabe
+          if-no-files-found: error
+          retention-days: 7
+
+  veroeffentlichen:
+    name: Veröffentlichen
+    needs: [pruefen, bauen]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.pruefen.outputs.version }}
+      NEUESTE: ${{ needs.pruefen.outputs.neueste }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: paket
+      - name: Release anlegen oder ersetzen
+        run: |
+          sha256sum -c ./*.sha256
+          titel="Löschberechtigungen für Paperless-ngx $VERSION"
+          if gh release view "paket-v$VERSION" >/dev/null 2>&1; then
+            gh release upload "paket-v$VERSION" ./*.tar.gz ./*.sha256 --clobber
+            gh release edit "paket-v$VERSION" --title "$titel" --notes-file beschreibung.md
+          else
+            gh release create "paket-v$VERSION" ./*.tar.gz ./*.sha256 \
+              --title "$titel" --notes-file beschreibung.md --latest="$NEUESTE"
+          fi
+      - name: Erledigtes Issue schließen
+        run: |
+          gh issue list --state open --limit 200 --json number,title |
+            jq -r --arg titel "Paket für $VERSION ließ sich nicht bauen" '.[] | select(.title == $titel) | .number' |
+            while read -r nummer; do
+              gh issue close "$nummer" --comment "Das Paket für $VERSION ist jetzt da."
+            done || true # Issues ausgeschaltet
+
+  melden:
+    name: Fehlschlag melden
+    needs: [pruefen, bauen, veroeffentlichen]
+    if: failure() && needs.pruefen.outputs.version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.pruefen.outputs.version }}
+      LAUF: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Issue anlegen
+        run: |
+          titel="Paket für $VERSION ließ sich nicht bauen"
+          offen="$(gh issue list --state open --limit 200 --json title --jq '.[].title')"
+          if grep -qxF "$titel" <<<"$offen"; then
+            echo "Dazu gibt es schon ein offenes Issue"
+            exit 0
+          fi
+          gh issue create --title "$titel" --body-file - <<TEXT
+          Der Grund steht in der Übersicht dieses Laufs: $LAUF
+
+          Bis das behoben ist, gibt es für Paperless $VERSION kein Paket. Wer die Löschberechtigungen nutzt, sollte mit dem Update warten.
+
+          - **Patch passt nicht mehr:** Patch anpassen, siehe README, und pushen. Danach wird automatisch neu gebaut.
+          - **Vorübergehende Störung:** Im Lauf auf Re-run failed jobs klicken.
+
+          Solange dieses Issue offen ist, versucht es der Zeitplan für diese Version nicht erneut.
+          TEXT

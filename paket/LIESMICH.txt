@@ -1,0 +1,19 @@
+Löschberechtigungen für Paperless-ngx @VERSION@
+===============================================
+
+Inoffizielle Erweiterung, kein Angebot des Paperless-ngx-Projekts.
+Nur für Paperless-ngx @VERSION@ im LXC der Proxmox-Community-Scripts mit PostgreSQL.
+
+Einspielen (als root im Container):    ./install.sh
+Zurück zum Original:                   ./install.sh --entfernen
+... samt aller vergebenen Löschrechte: ./install.sh --entfernen --mit-rechten
+
+Danach den Schalter setzen unter
+  Konfiguration > Allgemeine Einstellungen > Löschberechtigungen aktivieren
+
+Nach jedem Update von Paperless muss das Paket der neuen Version eingespielt
+werden. Schalter und vergebene Rechte bleiben dabei erhalten.
+
+Quelltext: @REPO@
+Lizenz:    GPL-3.0, wie Paperless-ngx
+           https://github.com/paperless-ngx/paperless-ngx

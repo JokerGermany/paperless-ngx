@@ -1,0 +1,32 @@
+[
+  {
+    "id": "1379808863552200300",
+    "quelle": "Default Delete Permissions",
+    "text": "Standard-Löschberechtigungen"
+  },
+  {
+    "id": "4251349131180490314",
+    "quelle": "Delete permissions also grant editing and viewing permissions",
+    "text": "Löschberechtigungen gewähren auch Bearbeitungs- und Anzeigeberechtigungen"
+  },
+  {
+    "id": "3938002532903173839",
+    "quelle": "Assign delete permissions",
+    "text": "Löschberechtigungen zuweisen"
+  },
+  {
+    "id": "6511242180538262509",
+    "quelle": "Delete permissions",
+    "text": "Löschberechtigungen"
+  },
+  {
+    "id": "3630906386709105966",
+    "quelle": "Enable Delete Permissions",
+    "text": "Löschberechtigungen aktivieren"
+  },
+  {
+    "id": "8484850693037141923",
+    "quelle": "Allows owners to grant other users and groups permission to delete individual objects. Otherwise only the owner can delete them.",
+    "text": "Eigentümer können anderen Benutzern und Gruppen erlauben, einzelne Objekte zu löschen. Andernfalls kann nur der Eigentümer sie löschen."
+  }
+]

@@ -1,0 +1,2127 @@
+From f404ba3569cfa478f433e740e463324ec0b9c7cc Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 23:09:48 +0100
+Subject: [PATCH 1/2] Feature: object-level delete permissions
+
+Owners can grant other users and groups permission to delete individual
+objects, in addition to view and edit. Granting delete also grants edit and
+view, and removing either of those removes delete as well.
+
+This has to be enabled under Application Configuration > General Settings, or
+with PAPERLESS_DELETE_PERMISSIONS_ENABLED. While it is disabled, which is the
+default, delete permissions can't be granted, and ones that already exist, e.g.
+because they were set in the Django admin, have no effect.
+
+Users with delete permissions for a document can delete it and its versions,
+also in bulk or by merging and deleting the originals, and can restore or
+permanently delete it from the trash. Changing permissions and everything else
+that is limited to the owner still is.
+
+Also fixes user_can_change of nested tags in the tag list, which was false for
+tags shared by another user even with edit permissions.
+
+This change was written by Claude, an AI assistant.
+---
+ .../admin/settings/settings.component.html    |  32 ++++
+ .../admin/settings/settings.component.ts      |  20 +++
+ .../merge-confirm-dialog.component.html       |   2 +-
+ .../merge-confirm-dialog.component.ts         |  12 +-
+ .../edit-dialog/edit-dialog.component.ts      |  12 ++
+ .../workflow-edit-dialog.component.html       |  44 ++++++
+ .../workflow-edit-dialog.component.ts         |  28 ++++
+ .../permissions-form.component.html           |  22 +++
+ .../permissions-form.component.ts             |  19 ++-
+ .../permissions-dialog.component.ts           |  11 ++
+ .../document-detail.component.html            |   3 +-
+ .../document-detail.component.ts              |  18 +++
+ .../document-version-dropdown.component.html  |   2 +-
+ .../document-version-dropdown.component.ts    |   1 +
+ .../bulk-editor/bulk-editor.component.html    |   2 +-
+ .../bulk-editor/bulk-editor.component.ts      |  10 ++
+ .../management-list.component.ts              |  14 +-
+ .../manage/mail/mail.component.html           |   8 +-
+ .../components/manage/mail/mail.component.ts  |   7 +
+ .../ocr-template-editor.component.ts          |  19 +++
+ .../ocr-templates.component.html              |   4 +-
+ .../ocr-templates/ocr-templates.component.ts  |  22 ++-
+ .../saved-views/saved-views.component.html    |  14 +-
+ .../saved-views/saved-views.component.ts      |   7 +
+ .../src/app/data/object-with-permissions.ts   |   7 +
+ src-ui/src/app/data/paperless-config.ts       |   9 ++
+ src-ui/src/app/data/ui-settings.ts            |  20 +++
+ src-ui/src/app/data/workflow-action.ts        |   8 +
+ .../src/app/services/permissions.service.ts   |   9 ++
+ src/documents/consumer.py                     |  12 +-
+ src/documents/data_models.py                  |  24 ++-
+ src/documents/filters.py                      |   6 +-
+ ...lowaction_assign_delete_groups_and_more.py |  56 +++++++
+ src/documents/models.py                       |  28 ++++
+ src/documents/permissions.py                  | 146 +++++++++++++-----
+ src/documents/serialisers.py                  |  84 +++++++++-
+ src/documents/views.py                        |  29 +++-
+ src/documents/workflows/mutations.py          |  62 ++++++++
+ src/documents/workflows/utils.py              |  24 +++
+ ...onfiguration_delete_permissions_enabled.py |  21 +++
+ src/paperless/models.py                       |   6 +
+ src/paperless/settings/__init__.py            |   6 +
+ src/paperless_mail/serialisers.py             |   2 +
+ 43 files changed, 800 insertions(+), 92 deletions(-)
+ create mode 100644 src/documents/migrations/0032_workflowaction_assign_delete_groups_and_more.py
+ create mode 100644 src/paperless/migrations/0019_applicationconfiguration_delete_permissions_enabled.py
+
+diff --git a/src-ui/src/app/components/admin/settings/settings.component.html b/src-ui/src/app/components/admin/settings/settings.component.html
+index 6903f740686116ea6bf5e5872c36e91335a27c9b..9f1fa8781f043be028f5bedd112021f716f578eb 100644
+--- a/src-ui/src/app/components/admin/settings/settings.component.html
++++ b/src-ui/src/app/components/admin/settings/settings.component.html
+@@ -420,6 +420,38 @@
+             </div>
+           </div>
+         </div>
++        @if (deletePermissionsEnabled) {
++          <div class="row mt-3">
++            <div class="col-md-3 col-form-label pt-0">
++              <span i18n>Default Delete Permissions</span>
++            </div>
++            <div class="col-md-5">
++              <div class="row">
++                <div class="col-3">
++                  <span class="d-block pt-1" i18n>Users:</span>
++                </div>
++                <div class="col">
++                  <ng-container *pngxIfPermissions="{ action: PermissionAction.View, type: PermissionType.User }">
++                    <pngx-permissions-user type="delete" formControlName="defaultPermsDeleteUsers"></pngx-permissions-user>
++                  </ng-container>
++                </div>
++              </div>
++              <div class="row">
++                <div class="col-3">
++                  <span class="d-block pt-1" i18n>Groups:</span>
++                </div>
++                <div class="col">
++                  <ng-container *pngxIfPermissions="{ action: PermissionAction.View, type: PermissionType.Group }">
++                    <pngx-permissions-group type="delete" formControlName="defaultPermsDeleteGroups"></pngx-permissions-group>
++                  </ng-container>
++                </div>
++              </div>
++              <div class="row">
++                <small class="form-text text-muted text-end d-block" i18n>Delete permissions also grant editing and viewing permissions</small>
++              </div>
++            </div>
++          </div>
++        }
+       </ng-template>
+     </li>
+ 
+diff --git a/src-ui/src/app/components/admin/settings/settings.component.ts b/src-ui/src/app/components/admin/settings/settings.component.ts
+index c1a51e53d446b4f21e9b4384215ee07f364f0b65..fdc70defd95e90e8ba9dff4661fbe6e489e71fa6 100644
+--- a/src-ui/src/app/components/admin/settings/settings.component.ts
++++ b/src-ui/src/app/components/admin/settings/settings.component.ts
+@@ -181,6 +181,8 @@ export class SettingsComponent
+     defaultPermsViewGroups: new FormControl(null),
+     defaultPermsEditUsers: new FormControl(null),
+     defaultPermsEditGroups: new FormControl(null),
++    defaultPermsDeleteUsers: new FormControl(null),
++    defaultPermsDeleteGroups: new FormControl(null),
+     useNativePdfViewer: new FormControl(null),
+     pdfViewerDefaultZoom: new FormControl(null),
+     pdfEditorDefaultEditMode: new FormControl(null),
+@@ -225,6 +227,10 @@ export class SettingsComponent
+     return this.settings.get(SETTINGS_KEYS.AI_ENABLED)
+   }
+ 
++  get deletePermissionsEnabled(): boolean {
++    return this.settings.get(SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED)
++  }
++
+   public readonly documentDetailFieldOptions = documentDetailFieldOptions
+   public readonly sidebarItemOptions = HIDEABLE_SIDEBAR_ITEM_IDS.map((id) => ({
+     id,
+@@ -397,6 +403,12 @@ export class SettingsComponent
+       defaultPermsEditGroups: this.settings.get(
+         SETTINGS_KEYS.DEFAULT_PERMS_EDIT_GROUPS
+       ),
++      defaultPermsDeleteUsers: this.settings.get(
++        SETTINGS_KEYS.DEFAULT_PERMS_DELETE_USERS
++      ),
++      defaultPermsDeleteGroups: this.settings.get(
++        SETTINGS_KEYS.DEFAULT_PERMS_DELETE_GROUPS
++      ),
+       documentEditingRemoveInboxTags: this.settings.get(
+         SETTINGS_KEYS.DOCUMENT_EDITING_REMOVE_INBOX_TAGS
+       ),
+@@ -610,6 +622,14 @@ export class SettingsComponent
+       SETTINGS_KEYS.DEFAULT_PERMS_EDIT_GROUPS,
+       this.settingsForm.value.defaultPermsEditGroups
+     )
++    this.settings.set(
++      SETTINGS_KEYS.DEFAULT_PERMS_DELETE_USERS,
++      this.settingsForm.value.defaultPermsDeleteUsers
++    )
++    this.settings.set(
++      SETTINGS_KEYS.DEFAULT_PERMS_DELETE_GROUPS,
++      this.settingsForm.value.defaultPermsDeleteGroups
++    )
+     this.settings.set(
+       SETTINGS_KEYS.TAGS_SHOW_HIERARCHY,
+       this.settingsForm.value.tagsShowHierarchy
+diff --git a/src-ui/src/app/components/common/confirm-dialog/merge-confirm-dialog/merge-confirm-dialog.component.html b/src-ui/src/app/components/common/confirm-dialog/merge-confirm-dialog/merge-confirm-dialog.component.html
+index bc30485f61eda2e9c216c8d8c6e1e4f001646608..30db14a4959e86592f72af14e1c022e697abb23f 100644
+--- a/src-ui/src/app/components/common/confirm-dialog/merge-confirm-dialog/merge-confirm-dialog.component.html
++++ b/src-ui/src/app/components/common/confirm-dialog/merge-confirm-dialog/merge-confirm-dialog.component.html
+@@ -48,7 +48,7 @@
+       <label class="form-check-label" for="archiveFallbackSwitch" i18n>Try to include archive version in merge for non-PDF files</label>
+     </div>
+     <div class="form-check form-switch mt-2">
+-      <input class="form-check-input" type="checkbox" role="switch" id="deleteOriginalsSwitch" [ngModel]="deleteOriginals()" (ngModelChange)="deleteOriginals.set($event)" [disabled]="!userOwnsAllDocuments">
++      <input class="form-check-input" type="checkbox" role="switch" id="deleteOriginalsSwitch" [ngModel]="deleteOriginals()" (ngModelChange)="deleteOriginals.set($event)" [disabled]="!userCanDeleteAllDocuments">
+       <label class="form-check-label" for="deleteOriginalsSwitch" i18n>Delete original documents after successful merge</label>
+     </div>
+     @if (!archiveFallback()) {
+diff --git a/src-ui/src/app/components/common/confirm-dialog/merge-confirm-dialog/merge-confirm-dialog.component.ts b/src-ui/src/app/components/common/confirm-dialog/merge-confirm-dialog/merge-confirm-dialog.component.ts
+index d924d3ee801f368947bee72e93867ff016f59e43..34a6c378aca79a75f803ba6abf5b207c54b18000 100644
+--- a/src-ui/src/app/components/common/confirm-dialog/merge-confirm-dialog/merge-confirm-dialog.component.ts
++++ b/src-ui/src/app/components/common/confirm-dialog/merge-confirm-dialog/merge-confirm-dialog.component.ts
+@@ -11,7 +11,10 @@ import { BootstrapIconComponent } from 'src/app/components/common/bootstrap-icon
+ import { Document } from 'src/app/data/document'
+ import { CorrespondentNamePipe } from 'src/app/pipes/correspondent-name.pipe'
+ import { CustomDatePipe } from 'src/app/pipes/custom-date.pipe'
+-import { PermissionsService } from 'src/app/services/permissions.service'
++import {
++  PermissionAction,
++  PermissionsService,
++} from 'src/app/services/permissions.service'
+ import { DocumentService } from 'src/app/services/rest/document.service'
+ import { ConfirmDialogComponent } from '../confirm-dialog.component'
+ 
+@@ -65,9 +68,12 @@ export class MergeConfirmDialogComponent
+     return this.documents().find((d) => d.id === documentID)
+   }
+ 
+-  get userOwnsAllDocuments(): boolean {
++  get userCanDeleteAllDocuments(): boolean {
+     return this.documents().every((d) =>
+-      this.permissionService.currentUserOwnsObject(d)
++      this.permissionService.currentUserHasObjectPermissions(
++        PermissionAction.Delete,
++        d
++      )
+     )
+   }
+ }
+diff --git a/src-ui/src/app/components/common/edit-dialog/edit-dialog.component.ts b/src-ui/src/app/components/common/edit-dialog/edit-dialog.component.ts
+index d9fc611d62baf631d81b3375e579a4c697502823..1387df6742e18c843025b192ba03f3bcb2ba5a55 100644
+--- a/src-ui/src/app/components/common/edit-dialog/edit-dialog.component.ts
++++ b/src-ui/src/app/components/common/edit-dialog/edit-dialog.component.ts
+@@ -102,6 +102,18 @@ export abstract class EditDialogComponent<
+                 SETTINGS_KEYS.DEFAULT_PERMS_EDIT_GROUPS
+               ),
+             },
++            ...(this.settingsService.get(
++              SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED
++            ) && {
++              delete: {
++                users: this.settingsService.get(
++                  SETTINGS_KEYS.DEFAULT_PERMS_DELETE_USERS
++                ),
++                groups: this.settingsService.get(
++                  SETTINGS_KEYS.DEFAULT_PERMS_DELETE_GROUPS
++                ),
++              },
++            }),
+           },
+         },
+       })
+diff --git a/src-ui/src/app/components/common/edit-dialog/workflow-edit-dialog/workflow-edit-dialog.component.html b/src-ui/src/app/components/common/edit-dialog/workflow-edit-dialog/workflow-edit-dialog.component.html
+index 538aa1a76a172ec75281a35b0dd4e89d4d6b01ad..e32f19d968d83876af5e7a0f696c540e39bf1b37 100644
+--- a/src-ui/src/app/components/common/edit-dialog/workflow-edit-dialog/workflow-edit-dialog.component.html
++++ b/src-ui/src/app/components/common/edit-dialog/workflow-edit-dialog/workflow-edit-dialog.component.html
+@@ -311,6 +311,28 @@
+                 </div>
+                 <small class="form-text text-muted text-end d-block" i18n>Edit permissions also grant viewing permissions</small>
+               </div>
++              @if (deletePermissionsEnabled()) {
++                <label class="form-label mt-2" i18n>Assign delete permissions</label>
++                <div>
++                  <div class="row mb-1">
++                    <div class="col-lg-3">
++                      <label class="form-label d-block my-2 text-nowrap" i18n>Users:</label>
++                    </div>
++                    <div class="col-lg-9">
++                      <pngx-permissions-user type="delete" formControlName="assign_delete_users"></pngx-permissions-user>
++                    </div>
++                  </div>
++                  <div class="row">
++                    <div class="col-lg-3">
++                      <label class="form-label d-block my-2 text-nowrap" i18n>Groups:</label>
++                    </div>
++                    <div class="col-lg-9">
++                      <pngx-permissions-group type="delete" formControlName="assign_delete_groups"></pngx-permissions-group>
++                    </div>
++                  </div>
++                  <small class="form-text text-muted text-end d-block" i18n>Delete permissions also grant editing and viewing permissions</small>
++                </div>
++              }
+             </div>
+           </div>
+         </div>
+@@ -397,6 +419,28 @@
+                 </div>
+                 <small class="form-text text-muted text-end d-block" i18n>Edit permissions also grant viewing permissions</small>
+               </div>
++              @if (deletePermissionsEnabled()) {
++                <label class="form-label mt-2" i18n>Delete permissions</label>
++                <div>
++                  <div class="row mb-1">
++                    <div class="col-lg-3">
++                      <label class="form-label d-block my-2 text-nowrap" i18n>Users:</label>
++                    </div>
++                    <div class="col-lg-9">
++                      <pngx-permissions-user type="delete" formControlName="remove_delete_users"></pngx-permissions-user>
++                    </div>
++                  </div>
++                  <div class="row">
++                    <div class="col-lg-3">
++                      <label class="form-label d-block my-2 text-nowrap" i18n>Groups:</label>
++                    </div>
++                    <div class="col-lg-9">
++                      <pngx-permissions-group type="delete" formControlName="remove_delete_groups"></pngx-permissions-group>
++                    </div>
++                  </div>
++                  <small class="form-text text-muted text-end d-block" i18n>Delete permissions also grant editing and viewing permissions</small>
++                </div>
++              }
+             </div>
+           </div>
+         </div>
+diff --git a/src-ui/src/app/components/common/edit-dialog/workflow-edit-dialog/workflow-edit-dialog.component.ts b/src-ui/src/app/components/common/edit-dialog/workflow-edit-dialog/workflow-edit-dialog.component.ts
+index 66677095b915838b17e3fe6486ccd79fc6af2d51..13609a3902b41e79f6456d395dfa1e8d9c5c94fc 100644
+--- a/src-ui/src/app/components/common/edit-dialog/workflow-edit-dialog/workflow-edit-dialog.component.ts
++++ b/src-ui/src/app/components/common/edit-dialog/workflow-edit-dialog/workflow-edit-dialog.component.ts
+@@ -566,6 +566,10 @@ export class WorkflowEditDialogComponent
+   private readonly aiEnabledSetting = this.settingsService.getSignal<boolean>(
+     SETTINGS_KEYS.AI_ENABLED
+   )
++  protected readonly deletePermissionsEnabled =
++    this.settingsService.getSignal<boolean>(
++      SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED
++    )
+ 
+   private handleRelatedObjectLoadError(error) {
+     if (!this.relatedObjectLoadErrorShown) {
+@@ -769,6 +773,14 @@ export class WorkflowEditDialogComponent
+             .at(i)
+             .get('remove_change_groups')
+             .disable({ emitEvent: false })
++          this.actionFields
++            .at(i)
++            .get('remove_delete_users')
++            .disable({ emitEvent: false })
++          this.actionFields
++            .at(i)
++            .get('remove_delete_groups')
++            .disable({ emitEvent: false })
+         } else {
+           this.actionFields
+             .at(i)
+@@ -786,6 +798,14 @@ export class WorkflowEditDialogComponent
+             .at(i)
+             .get('remove_change_groups')
+             .enable({ emitEvent: false })
++          this.actionFields
++            .at(i)
++            .get('remove_delete_users')
++            .enable({ emitEvent: false })
++          this.actionFields
++            .at(i)
++            .get('remove_delete_groups')
++            .enable({ emitEvent: false })
+         }
+       })
+   }
+@@ -1268,6 +1288,8 @@ export class WorkflowEditDialogComponent
+         assign_view_groups: new FormControl(action.assign_view_groups),
+         assign_change_users: new FormControl(action.assign_change_users),
+         assign_change_groups: new FormControl(action.assign_change_groups),
++        assign_delete_users: new FormControl(action.assign_delete_users),
++        assign_delete_groups: new FormControl(action.assign_delete_groups),
+         assign_custom_fields: new FormControl(action.assign_custom_fields),
+         assign_custom_fields_values: new FormControl(
+           action.assign_custom_fields_values
+@@ -1292,6 +1314,8 @@ export class WorkflowEditDialogComponent
+         remove_view_groups: new FormControl(action.remove_view_groups),
+         remove_change_users: new FormControl(action.remove_change_users),
+         remove_change_groups: new FormControl(action.remove_change_groups),
++        remove_delete_users: new FormControl(action.remove_delete_users),
++        remove_delete_groups: new FormControl(action.remove_delete_groups),
+         remove_all_permissions: new FormControl(action.remove_all_permissions),
+         remove_custom_fields: new FormControl(action.remove_custom_fields),
+         remove_all_custom_fields: new FormControl(
+@@ -1430,6 +1454,8 @@ export class WorkflowEditDialogComponent
+       assign_view_groups: [],
+       assign_change_users: [],
+       assign_change_groups: [],
++      assign_delete_users: [],
++      assign_delete_groups: [],
+       assign_custom_fields: [],
+       assign_custom_fields_values: {},
+       remove_tags: [],
+@@ -1446,6 +1472,8 @@ export class WorkflowEditDialogComponent
+       remove_view_groups: [],
+       remove_change_users: [],
+       remove_change_groups: [],
++      remove_delete_users: [],
++      remove_delete_groups: [],
+       remove_all_permissions: false,
+       remove_custom_fields: [],
+       remove_all_custom_fields: false,
+diff --git a/src-ui/src/app/components/common/input/permissions/permissions-form/permissions-form.component.html b/src-ui/src/app/components/common/input/permissions/permissions-form/permissions-form.component.html
+index 1d715b6dcfc9bca878b165745b1ea606b66cdf3e..ce9940ab3489c91a4722357f33ce497c45b1255e 100644
+--- a/src-ui/src/app/components/common/input/permissions/permissions-form/permissions-form.component.html
++++ b/src-ui/src/app/components/common/input/permissions/permissions-form/permissions-form.component.html
+@@ -72,6 +72,28 @@
+         </div>
+         <small class="form-text text-muted text-end d-block" i18n>Edit permissions also grant viewing permissions</small>
+       </div>
++      @if (deletePermissionsEnabled) {
++        <h6 class="mt-4" i18n>Delete</h6>
++        <div formGroupName="delete">
++          <div class="row mb-1">
++            <div class="col-lg-3">
++              <label class="form-label d-block my-2" i18n>Users:</label>
++            </div>
++            <div class="col-lg-9">
++              <pngx-permissions-user type="delete" formControlName="users"></pngx-permissions-user>
++            </div>
++          </div>
++          <div class="row">
++            <div class="col-lg-3">
++              <label class="form-label d-block my-2" i18n>Groups:</label>
++            </div>
++            <div class="col-lg-9">
++              <pngx-permissions-group type="delete" formControlName="groups"></pngx-permissions-group>
++            </div>
++          </div>
++          <small class="form-text text-muted text-end d-block" i18n>Delete permissions also grant editing and viewing permissions</small>
++        </div>
++      }
+     </div>
+   </div>
+ </ng-template>
+diff --git a/src-ui/src/app/components/common/input/permissions/permissions-form/permissions-form.component.ts b/src-ui/src/app/components/common/input/permissions/permissions-form/permissions-form.component.ts
+index c09f4aac6cd70fc2fa6fb59bb2416d759a029f92..a8a03b6a5cb8878da8bfc158f12d12e5f61d6e3a 100644
+--- a/src-ui/src/app/components/common/input/permissions/permissions-form/permissions-form.component.ts
++++ b/src-ui/src/app/components/common/input/permissions/permissions-form/permissions-form.component.ts
+@@ -1,5 +1,5 @@
+ import { NgTemplateOutlet } from '@angular/common'
+-import { Component, forwardRef, Input, OnInit } from '@angular/core'
++import { Component, forwardRef, inject, Input, OnInit } from '@angular/core'
+ import {
+   FormControl,
+   FormGroup,
+@@ -8,7 +8,9 @@ import {
+   ReactiveFormsModule,
+ } from '@angular/forms'
+ import { NgbAccordionModule } from '@ng-bootstrap/ng-bootstrap'
++import { SETTINGS_KEYS } from 'src/app/data/ui-settings'
+ import { User } from 'src/app/data/user'
++import { SettingsService } from 'src/app/services/settings.service'
+ import { AbstractInputComponent } from '../../abstract-input'
+ import { SelectComponent } from '../../select/select.component'
+ import { PermissionsGroupComponent } from '../permissions-group/permissions-group.component'
+@@ -25,6 +27,10 @@ export interface PermissionsFormObject {
+       users?: number[]
+       groups?: number[]
+     }
++    delete?: {
++      users?: number[]
++      groups?: number[]
++    }
+   }
+ }
+ 
+@@ -62,6 +68,10 @@ export class PermissionsFormComponent
+   @Input()
+   title: string = $localize`Permissions`
+ 
++  readonly deletePermissionsEnabled: boolean = inject(SettingsService).get(
++    SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED
++  )
++
+   form = new FormGroup({
+     owner: new FormControl(null),
+     set_permissions: new FormGroup({
+@@ -73,6 +83,13 @@ export class PermissionsFormComponent
+         users: new FormControl([]),
+         groups: new FormControl([]),
+       }),
++      // rejected by the API unless enabled
++      ...(this.deletePermissionsEnabled && {
++        delete: new FormGroup({
++          users: new FormControl([]),
++          groups: new FormControl([]),
++        }),
++      }),
+     }),
+   })
+ 
+diff --git a/src-ui/src/app/components/common/permissions-dialog/permissions-dialog.component.ts b/src-ui/src/app/components/common/permissions-dialog/permissions-dialog.component.ts
+index 89138bb9223d2d5f14e7be4c1c023a82fe3971ea..f60d5d87d31aee970c6290ecb505ee27062436e4 100644
+--- a/src-ui/src/app/components/common/permissions-dialog/permissions-dialog.component.ts
++++ b/src-ui/src/app/components/common/permissions-dialog/permissions-dialog.component.ts
+@@ -16,8 +16,10 @@ import {
+ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
+ import { catchError, map, of } from 'rxjs'
+ import { ObjectWithPermissions } from 'src/app/data/object-with-permissions'
++import { SETTINGS_KEYS } from 'src/app/data/ui-settings'
+ import { User } from 'src/app/data/user'
+ import { UserService } from 'src/app/services/rest/user.service'
++import { SettingsService } from 'src/app/services/settings.service'
+ import { ToastService } from 'src/app/services/toast.service'
+ import { PermissionsFormComponent } from '../input/permissions/permissions-form/permissions-form.component'
+ import { SwitchComponent } from '../input/switch/switch.component'
+@@ -37,6 +39,7 @@ export class PermissionsDialogComponent {
+   activeModal = inject(NgbActiveModal)
+   private userService = inject(UserService)
+   private toastService = inject(ToastService)
++  private settingsService = inject(SettingsService)
+ 
+   readonly users = toSignal(
+     this.userService.listAll().pipe(
+@@ -91,6 +94,14 @@ export class PermissionsDialogComponent {
+           users: [],
+           groups: [],
+         },
++        ...(this.settingsService.get(
++          SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED
++        ) && {
++          delete: {
++            users: [],
++            groups: [],
++          },
++        }),
+       },
+     }
+   }
+diff --git a/src-ui/src/app/components/document-detail/document-detail.component.html b/src-ui/src/app/components/document-detail/document-detail.component.html
+index e566cbe9485c7bb0e73b5ed044b16d0ce433cb3e..e1d7c6b1782b1d6f5a0a68d71291a54f3f6ebd24 100644
+--- a/src-ui/src/app/components/document-detail/document-detail.component.html
++++ b/src-ui/src/app/components/document-detail/document-detail.component.html
+@@ -1,5 +1,5 @@
+ <pngx-page-header [title]="title()" [id]="documentId()">
+-  <button type="button" class="btn btn-sm btn-outline-danger me-md-4" (click)="delete()" [disabled]="!userIsOwner" *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.Document }" aria-label="Delete" i18n-aria-label>
++  <button type="button" class="btn btn-sm btn-outline-danger me-md-4" (click)="delete()" [disabled]="!userCanDelete" *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.Document }" aria-label="Delete" i18n-aria-label>
+     <pngx-bs-icon width="1.2em" height="1.2em" name="trash"></pngx-bs-icon><span class="d-none d-lg-inline ps-1" i18n>Delete</span>
+   </button>
+ 
+@@ -9,6 +9,7 @@
+     [selectedVersionId]="selectedVersionId()"
+     [userIsOwner]="userIsOwner"
+     [userCanEdit]="userCanEdit"
++    [userCanDelete]="userCanDelete"
+     (versionSelected)="onVersionSelected($event)"
+     (versionsUpdated)="onVersionsUpdated($event)"
+   />
+diff --git a/src-ui/src/app/components/document-detail/document-detail.component.ts b/src-ui/src/app/components/document-detail/document-detail.component.ts
+index e7f4934e1905abd618ce4a88968503ddbad4355f..1f23ed662b11510016b9b20393464fe1fba8a6c0 100644
+--- a/src-ui/src/app/components/document-detail/document-detail.component.ts
++++ b/src-ui/src/app/components/document-detail/document-detail.component.ts
+@@ -1971,6 +1971,24 @@ export class DocumentDetailComponent
+     return !this.document() || this.userCanEditDoc(doc)
+   }
+ 
++  get userCanDelete(): boolean {
++    let doc: Document = { ...this.document() }
++    // dont disable while editing
++    if (
++      this.document() &&
++      this.store?.value.permissions_form?.hasOwnProperty('owner')
++    ) {
++      doc.owner = this.store.value.permissions_form.owner
++    }
++    return (
++      !this.document() ||
++      this.permissionsService.currentUserHasObjectPermissions(
++        PermissionAction.Delete,
++        doc
++      )
++    )
++  }
++
+   private userCanEditDoc(doc: Document): boolean {
+     return (
+       this.permissionsService.currentUserCan(
+diff --git a/src-ui/src/app/components/document-detail/document-version-dropdown/document-version-dropdown.component.html b/src-ui/src/app/components/document-detail/document-version-dropdown/document-version-dropdown.component.html
+index 0cfde4610cda1b2a65b6e68d54992ba630f403df..d3fbbb15116284186550b3ab5ea6669716f1febc 100644
+--- a/src-ui/src/app/components/document-detail/document-version-dropdown/document-version-dropdown.component.html
++++ b/src-ui/src/app/components/document-detail/document-version-dropdown/document-version-dropdown.component.html
+@@ -150,7 +150,7 @@
+               iconName="trash"
+               confirmMessage="Delete this version?"
+               i18n-confirmMessage
+-              [disabled]="!userIsOwner || !userCanEdit"
++              [disabled]="!userCanDelete || !userCanEdit"
+               (confirm)="deleteVersion(version.id)"
+               *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.Document }"
+             >
+diff --git a/src-ui/src/app/components/document-detail/document-version-dropdown/document-version-dropdown.component.ts b/src-ui/src/app/components/document-detail/document-version-dropdown/document-version-dropdown.component.ts
+index c6d578c9d6e07697c08f0b2be3dcf5b3cc2cf03f..0bbde4531711ef4044ab63e9f833bd67f766d60f 100644
+--- a/src-ui/src/app/components/document-detail/document-version-dropdown/document-version-dropdown.component.ts
++++ b/src-ui/src/app/components/document-detail/document-version-dropdown/document-version-dropdown.component.ts
+@@ -62,6 +62,7 @@ export class DocumentVersionDropdownComponent
+   @Input() versions: DocumentVersionInfo[] = []
+   @Input() selectedVersionId: number
+   @Input() userCanEdit: boolean = false
++  @Input() userCanDelete: boolean = false
+   @Input() userIsOwner: boolean = false
+ 
+   @Output() versionSelected = new EventEmitter<number>()
+diff --git a/src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.html b/src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.html
+index 8886790f823a47fa2b798b2a2ee8fe95db1773e3..71c8d3d7880cf9fe6a4fd8970ec4b203ddbdd35f 100644
+--- a/src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.html
++++ b/src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.html
+@@ -185,7 +185,7 @@
+     </div>
+ 
+     <div class="btn-group btn-group-sm">
+-      <button type="button" class="btn btn-sm btn-outline-danger" (click)="applyDelete()" *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.Document }" [disabled]="!userOwnsAll">
++      <button type="button" class="btn btn-sm btn-outline-danger" (click)="applyDelete()" *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.Document }" [disabled]="!userCanDeleteAll">
+         <pngx-bs-icon name="trash" class="me-1"></pngx-bs-icon><ng-container i18n>Delete</ng-container>
+       </button>
+     </div>
+diff --git a/src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.ts b/src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.ts
+index 504f4ca649e9882d6237a45ef66c8c25fac4c59f..983d4d0b3c76205369050bca82627d25c2e9afdb 100644
+--- a/src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.ts
++++ b/src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.ts
+@@ -166,6 +166,16 @@ export class BulkEditorComponent
+     return canEdit
+   }
+ 
++  get userCanDeleteAll(): boolean {
++    const docs = this.list.documents.filter((d) => this.list.selected.has(d.id))
++    return docs.every((d) =>
++      this.permissionService.currentUserHasObjectPermissions(
++        this.PermissionAction.Delete,
++        d
++      )
++    )
++  }
++
+   get userOwnsAll(): boolean {
+     let ownsAll: boolean = true
+     const docs = this.list.documents.filter((d) => this.list.selected.has(d.id))
+diff --git a/src-ui/src/app/components/manage/document-attributes/management-list/management-list.component.ts b/src-ui/src/app/components/manage/document-attributes/management-list/management-list.component.ts
+index dd102668e6aa36891e831fc4eaf98885548539b5..5d48d2efe2e430e08644d78a7dd393bfeb9f0210 100644
+--- a/src-ui/src/app/components/manage/document-attributes/management-list/management-list.component.ts
++++ b/src-ui/src/app/components/manage/document-attributes/management-list/management-list.component.ts
+@@ -331,7 +331,10 @@ export abstract class ManagementListComponent<T extends MatchingModel>
+   }
+ 
+   userCanDelete(object: ObjectWithPermissions): boolean {
+-    return this.permissionsService.currentUserOwnsObject(object)
++    return this.permissionsService.currentUserHasObjectPermissions(
++      this.PermissionAction.Delete,
++      object
++    )
+   }
+ 
+   userCanEdit(object: ObjectWithPermissions): boolean {
+@@ -344,12 +347,13 @@ export abstract class ManagementListComponent<T extends MatchingModel>
+   userCanBulkEdit(action: PermissionAction): boolean {
+     if (!this.permissionsService.currentUserCan(action, this.permissionType))
+       return false
+-    let ownsAll: boolean = true
+     const objects = this.data().filter((o) => this.selectedObjects.has(o.id))
+-    ownsAll = objects.every((o) =>
+-      this.permissionsService.currentUserOwnsObject(o)
++    // Only owners can change permissions in bulk
++    return objects.every((o) =>
++      action === PermissionAction.Delete
++        ? this.userCanDelete(o)
++        : this.permissionsService.currentUserOwnsObject(o)
+     )
+-    return ownsAll
+   }
+ 
+   protected getSelectableIDs(objects: T[]): number[] {
+diff --git a/src-ui/src/app/components/manage/mail/mail.component.html b/src-ui/src/app/components/manage/mail/mail.component.html
+index 5f4d4d6a649c1d6407e39a74ce5192bc524746ce..970936a39b9059ea484973a6d29d1626a5a6bfb0 100644
+--- a/src-ui/src/app/components/manage/mail/mail.component.html
++++ b/src-ui/src/app/components/manage/mail/mail.component.html
+@@ -64,7 +64,7 @@
+                 <div ngbDropdownMenu aria-labelledby="actionsMenuMobile">
+                   <button (click)="editMailAccount(account)" [disabled]="!userCanEdit(account)" *pngxIfPermissions="{ action: PermissionAction.Change, type: PermissionType.MailAccount }" ngbDropdownItem i18n>Edit</button>
+                   <button (click)="editPermissions(account)" *pngxIfOwner="account" ngbDropdownItem i18n>Permissions</button>
+-                  <button (click)="deleteMailAccount(account)" [disabled]="!userIsOwner(account)" *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.MailAccount }" ngbDropdownItem i18n>Delete</button>
++                  <button (click)="deleteMailAccount(account)" [disabled]="!userCanDelete(account)" *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.MailAccount }" ngbDropdownItem i18n>Delete</button>
+                   <button (click)="processAccount(account)" [disabled]="!userIsOwner(account)" *pngxIfPermissions="{ action: PermissionAction.Change, type: PermissionType.MailAccount }" ngbDropdownItem i18n>Process Mail</button>
+                 </div>
+               </div>
+@@ -77,7 +77,7 @@
+                 <button *pngxIfOwner="account" class="btn btn-sm btn-outline-secondary" type="button" (click)="editPermissions(account)">
+                   <pngx-bs-icon width="1em" height="1em" name="person-lock" class="me-1"></pngx-bs-icon><ng-container i18n>Permissions</ng-container>
+                 </button>
+-                <button *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.MailAccount }" [disabled]="!userIsOwner(account)" class="btn btn-sm btn-outline-danger" type="button" (click)="deleteMailAccount(account)">
++                <button *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.MailAccount }" [disabled]="!userCanDelete(account)" class="btn btn-sm btn-outline-danger" type="button" (click)="deleteMailAccount(account)">
+                   <pngx-bs-icon width="1em" height="1em" name="trash" class="me-1"></pngx-bs-icon><ng-container i18n>Delete</ng-container>
+                 </button>
+               </div>
+@@ -152,7 +152,7 @@
+                 <div ngbDropdownMenu aria-labelledby="actionsMenuMobile">
+                   <button (click)="editMailRule(rule)" *pngxIfPermissions="{ action: PermissionAction.Change, type: PermissionType.MailRule }" [disabled]="!userCanEdit(rule)" ngbDropdownItem i18n>Edit</button>
+                   <button (click)="editPermissions(rule)" *pngxIfOwner="rule" ngbDropdownItem i18n>Permissions</button>
+-                  <button (click)="deleteMailRule(rule)" *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.MailRule }" [disabled]="!userIsOwner(rule)" ngbDropdownItem i18n>Delete</button>
++                  <button (click)="deleteMailRule(rule)" *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.MailRule }" [disabled]="!userCanDelete(rule)" ngbDropdownItem i18n>Delete</button>
+                   <button (click)="copyMailRule(rule)" *pngxIfPermissions="{ action: PermissionAction.Add, type: PermissionType.MailRule }" ngbDropdownItem i18n>Copy</button>
+                 </div>
+               </div>
+@@ -165,7 +165,7 @@
+                 <button *pngxIfOwner="rule" class="btn btn-sm btn-outline-secondary" type="button" (click)="editPermissions(rule)">
+                   <pngx-bs-icon width="1em" height="1em" name="person-lock" class="me-1"></pngx-bs-icon><ng-container i18n>Permissions</ng-container>
+                 </button>
+-                <button *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.MailRule }" [disabled]="!userIsOwner(rule)" class="btn btn-sm btn-outline-danger" type="button" (click)="deleteMailRule(rule)">
++                <button *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.MailRule }" [disabled]="!userCanDelete(rule)" class="btn btn-sm btn-outline-danger" type="button" (click)="deleteMailRule(rule)">
+                   <pngx-bs-icon width="1em" height="1em" name="trash" class="me-1"></pngx-bs-icon><ng-container i18n>Delete</ng-container>
+                 </button>
+               </div>
+diff --git a/src-ui/src/app/components/manage/mail/mail.component.ts b/src-ui/src/app/components/manage/mail/mail.component.ts
+index 22dd9786d9130043468e2389ce01e5adda8f1ba0..d201b43fd8e3a51d253569e20ea732e3268fa943 100644
+--- a/src-ui/src/app/components/manage/mail/mail.component.ts
++++ b/src-ui/src/app/components/manage/mail/mail.component.ts
+@@ -371,6 +371,13 @@ export class MailComponent
+     )
+   }
+ 
++  userCanDelete(obj: ObjectWithPermissions): boolean {
++    return this.permissionsService.currentUserHasObjectPermissions(
++      PermissionAction.Delete,
++      obj
++    )
++  }
++
+   userIsOwner(obj: ObjectWithPermissions): boolean {
+     return this.permissionsService.currentUserOwnsObject(obj)
+   }
+diff --git a/src-ui/src/app/components/manage/ocr-templates/ocr-template-editor/ocr-template-editor.component.ts b/src-ui/src/app/components/manage/ocr-templates/ocr-template-editor/ocr-template-editor.component.ts
+index f329d1351a6ee959af376999284b344f4623232e..1be935268619e3c3623245cc8b5c51b9019c36f4 100644
+--- a/src-ui/src/app/components/manage/ocr-templates/ocr-template-editor/ocr-template-editor.component.ts
++++ b/src-ui/src/app/components/manage/ocr-templates/ocr-template-editor/ocr-template-editor.component.ts
+@@ -346,6 +346,9 @@ export class OcrTemplateEditorComponent implements OnInit, OnDestroy {
+       }
+     }
+     const permissions = this.object?.permissions
++    const deletePermissionsEnabled: boolean = this.settingsService.get(
++      SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED
++    )
+     this.permissionsForm = this.object
+       ? {
+           owner: this.object.owner,
+@@ -358,6 +361,12 @@ export class OcrTemplateEditorComponent implements OnInit, OnDestroy {
+               users: [...(permissions?.change.users ?? [])],
+               groups: [...(permissions?.change.groups ?? [])],
+             },
++            ...(deletePermissionsEnabled && {
++              delete: {
++                users: [...(permissions?.delete?.users ?? [])],
++                groups: [...(permissions?.delete?.groups ?? [])],
++              },
++            }),
+           },
+         }
+       : {
+@@ -379,6 +388,16 @@ export class OcrTemplateEditorComponent implements OnInit, OnDestroy {
+                 SETTINGS_KEYS.DEFAULT_PERMS_EDIT_GROUPS
+               ),
+             },
++            ...(deletePermissionsEnabled && {
++              delete: {
++                users: this.settingsService.get(
++                  SETTINGS_KEYS.DEFAULT_PERMS_DELETE_USERS
++                ),
++                groups: this.settingsService.get(
++                  SETTINGS_KEYS.DEFAULT_PERMS_DELETE_GROUPS
++                ),
++              },
++            }),
+           },
+         }
+     this.initialState = this.editorState()
+diff --git a/src-ui/src/app/components/manage/ocr-templates/ocr-templates.component.html b/src-ui/src/app/components/manage/ocr-templates/ocr-templates.component.html
+index 4d2c8a321cc8e0df74c84ae70fe69da3bc568c41..422b5b8e77f3befa8fd8bdeaa04bc43b40e659e2 100644
+--- a/src-ui/src/app/components/manage/ocr-templates/ocr-templates.component.html
++++ b/src-ui/src/app/components/manage/ocr-templates/ocr-templates.component.html
+@@ -51,7 +51,7 @@
+               </button>
+               <div ngbDropdownMenu aria-labelledby="actionsMenuMobile{{template.id}}">
+                 <button (click)="editTemplate(template)" [disabled]="!userCanEdit(template)" *pngxIfPermissions="{ action: PermissionAction.Change, type: PermissionType.OcrTemplate }" ngbDropdownItem i18n>Edit</button>
+-                <button (click)="deleteTemplate(template)" [disabled]="!permissionsService.currentUserOwnsObject(template)" *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.OcrTemplate }" ngbDropdownItem i18n>Delete</button>
++                <button (click)="deleteTemplate(template)" [disabled]="!userCanDelete(template)" *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.OcrTemplate }" ngbDropdownItem i18n>Delete</button>
+               </div>
+             </div>
+           </div>
+@@ -60,7 +60,7 @@
+               <button *pngxIfPermissions="{ action: PermissionAction.Change, type: PermissionType.OcrTemplate }" [disabled]="!userCanEdit(template)" class="btn btn-sm btn-outline-secondary" type="button" (click)="editTemplate(template)">
+                 <pngx-bs-icon width="1em" height="1em" name="pencil" class="me-1"></pngx-bs-icon><ng-container i18n>Edit</ng-container>
+               </button>
+-              <button *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.OcrTemplate }" [disabled]="!permissionsService.currentUserOwnsObject(template)" class="btn btn-sm btn-outline-danger" type="button" (click)="deleteTemplate(template)">
++              <button *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.OcrTemplate }" [disabled]="!userCanDelete(template)" class="btn btn-sm btn-outline-danger" type="button" (click)="deleteTemplate(template)">
+                 <pngx-bs-icon width="1em" height="1em" name="trash" class="me-1"></pngx-bs-icon><ng-container i18n>Delete</ng-container>
+               </button>
+             </div>
+diff --git a/src-ui/src/app/components/manage/ocr-templates/ocr-templates.component.ts b/src-ui/src/app/components/manage/ocr-templates/ocr-templates.component.ts
+index d41eb8bfc5d411b81f74e2099169996d98fbdad8..f9538a5ca29e11401ec2c1f43e2bdf45ee67da67 100644
+--- a/src-ui/src/app/components/manage/ocr-templates/ocr-templates.component.ts
++++ b/src-ui/src/app/components/manage/ocr-templates/ocr-templates.component.ts
+@@ -139,14 +139,7 @@ export class OcrTemplatesComponent
+   }
+ 
+   deleteTemplate(template: OcrTemplate) {
+-    if (
+-      !this.permissionsService.currentUserCan(
+-        PermissionAction.Delete,
+-        PermissionType.OcrTemplate
+-      ) ||
+-      !this.permissionsService.currentUserOwnsObject(template)
+-    )
+-      return
++    if (!this.userCanDelete(template)) return
+     const modal = this.modalService.open(ConfirmDialogComponent, {
+       backdrop: 'static',
+     })
+@@ -177,6 +170,19 @@ export class OcrTemplatesComponent
+     })
+   }
+ 
++  userCanDelete(template: OcrTemplate): boolean {
++    return (
++      this.permissionsService.currentUserCan(
++        PermissionAction.Delete,
++        PermissionType.OcrTemplate
++      ) &&
++      this.permissionsService.currentUserHasObjectPermissions(
++        PermissionAction.Delete,
++        template
++      )
++    )
++  }
++
+   userCanEdit(template: OcrTemplate): boolean {
+     return (
+       this.permissionsService.currentUserCan(
+diff --git a/src-ui/src/app/components/manage/saved-views/saved-views.component.html b/src-ui/src/app/components/manage/saved-views/saved-views.component.html
+index 38372653d5d04320adec9e298af340e182045b56..c7ee2b92bf817d48d3061abe008f10ef4afbfefb 100644
+--- a/src-ui/src/app/components/manage/saved-views/saved-views.component.html
++++ b/src-ui/src/app/components/manage/saved-views/saved-views.component.html
+@@ -38,12 +38,14 @@
+           <div class="col-auto">
+             @if (canDeleteSavedView(view)) {
+               <label class="form-label" for="name_{{view.id}}" i18n>Actions</label>
+-              <button
+-                class="btn btn-sm btn-outline-secondary form-control mb-2"
+-                type="button"
+-                (click)="editPermissions(view)"
+-                *pngxIfPermissions="{ action: PermissionAction.Change, type: PermissionType.SavedView }"
+-                ><pngx-bs-icon class="me-1" name="person-fill-lock"></pngx-bs-icon><ng-container i18n>Permissions</ng-container></button>
++              @if (ownsSavedView(view)) {
++                <button
++                  class="btn btn-sm btn-outline-secondary form-control mb-2"
++                  type="button"
++                  (click)="editPermissions(view)"
++                  *pngxIfPermissions="{ action: PermissionAction.Change, type: PermissionType.SavedView }"
++                  ><pngx-bs-icon class="me-1" name="person-fill-lock"></pngx-bs-icon><ng-container i18n>Permissions</ng-container></button>
++              }
+               <pngx-confirm-button
+                 label="Delete"
+                 i18n-label
+diff --git a/src-ui/src/app/components/manage/saved-views/saved-views.component.ts b/src-ui/src/app/components/manage/saved-views/saved-views.component.ts
+index 8deeb349e5df6a77123d1d545c04756f6b4cf7b1..89631b850b3ae09b9a770f074bbaf69807e7d37f 100644
+--- a/src-ui/src/app/components/manage/saved-views/saved-views.component.ts
++++ b/src-ui/src/app/components/manage/saved-views/saved-views.component.ts
+@@ -280,6 +280,13 @@ export class SavedViewsComponent
+   }
+ 
+   public canDeleteSavedView(view: SavedView): boolean {
++    return this.permissionsService.currentUserHasObjectPermissions(
++      PermissionAction.Delete,
++      view
++    )
++  }
++
++  public ownsSavedView(view: SavedView): boolean {
+     return this.permissionsService.currentUserOwnsObject(view)
+   }
+ 
+diff --git a/src-ui/src/app/data/object-with-permissions.ts b/src-ui/src/app/data/object-with-permissions.ts
+index dbaaa192e4aa42a25dff19387268b53733a221a0..7b5bf2461d6cf8bdc149839bc65da2d9fc57b555 100644
+--- a/src-ui/src/app/data/object-with-permissions.ts
++++ b/src-ui/src/app/data/object-with-permissions.ts
+@@ -9,6 +9,11 @@ export interface PermissionsObject {
+     users: Array<number>
+     groups: Array<number>
+   }
++  // only if delete permissions are enabled
++  delete?: {
++    users: Array<number>
++    groups: Array<number>
++  }
+ }
+ 
+ export interface ObjectWithPermissions extends ObjectWithId {
+@@ -18,5 +23,7 @@ export interface ObjectWithPermissions extends ObjectWithId {
+ 
+   user_can_change?: boolean
+ 
++  user_can_delete?: boolean
++
+   is_shared_by_requester?: boolean
+ }
+diff --git a/src-ui/src/app/data/paperless-config.ts b/src-ui/src/app/data/paperless-config.ts
+index 99ca53821ff2bc4c3a63e8bbf4a0318138c0808e..383ae86d01234404801dc383efe97ffe0d87228b 100644
+--- a/src-ui/src/app/data/paperless-config.ts
++++ b/src-ui/src/app/data/paperless-config.ts
+@@ -246,6 +246,14 @@ export const PaperlessConfigOptions: ConfigOption[] = [
+     config_key: 'PAPERLESS_APP_TITLE',
+     category: ConfigCategory.General,
+   },
++  {
++    key: 'delete_permissions_enabled',
++    title: $localize`Enable Delete Permissions`,
++    type: ConfigOptionType.Boolean,
++    config_key: 'PAPERLESS_DELETE_PERMISSIONS_ENABLED',
++    category: ConfigCategory.General,
++    note: $localize`Allows owners to grant other users and groups permission to delete individual objects. Otherwise only the owner can delete them.`,
++  },
+   {
+     key: 'barcodes_enabled',
+     title: $localize`Enable Barcodes`,
+@@ -453,6 +461,7 @@ export interface PaperlessConfig extends ObjectWithId {
+   user_args: object
+   app_logo: string
+   app_title: string
++  delete_permissions_enabled: boolean
+   barcodes_enabled: boolean
+   barcode_enable_tiff_support: boolean
+   barcode_string: string
+diff --git a/src-ui/src/app/data/ui-settings.ts b/src-ui/src/app/data/ui-settings.ts
+index 094f82c95f581785df3d2475e42773d4f6e4b2d7..3ed2f905c69d0a17f370445469435b6183fe005d 100644
+--- a/src-ui/src/app/data/ui-settings.ts
++++ b/src-ui/src/app/data/ui-settings.ts
+@@ -96,6 +96,10 @@ export const SETTINGS_KEYS = {
+   DEFAULT_PERMS_VIEW_GROUPS: 'general-settings:permissions:default-view-groups',
+   DEFAULT_PERMS_EDIT_USERS: 'general-settings:permissions:default-edit-users',
+   DEFAULT_PERMS_EDIT_GROUPS: 'general-settings:permissions:default-edit-groups',
++  DEFAULT_PERMS_DELETE_USERS:
++    'general-settings:permissions:default-delete-users',
++  DEFAULT_PERMS_DELETE_GROUPS:
++    'general-settings:permissions:default-delete-groups',
+   TAGS_SHOW_HIERARCHY: 'general-settings:tags:show-hierarchy',
+   DOCUMENT_EDITING_REMOVE_INBOX_TAGS:
+     'general-settings:document-editing:remove-inbox-tags',
+@@ -115,6 +119,7 @@ export const SETTINGS_KEYS = {
+   GMAIL_OAUTH_URL: 'gmail_oauth_url',
+   OUTLOOK_OAUTH_URL: 'outlook_oauth_url',
+   EMAIL_ENABLED: 'email_enabled',
++  DELETE_PERMISSIONS_ENABLED: 'delete_permissions_enabled',
+   AI_ENABLED: 'ai_enabled',
+   REMOTE_OCR_CONFIGURED: 'remote_ocr:configured',
+   REMOTE_OCR_MODE: 'remote_ocr:mode',
+@@ -278,6 +283,16 @@ export const SETTINGS: UiSetting[] = [
+     type: 'array',
+     default: [],
+   },
++  {
++    key: SETTINGS_KEYS.DEFAULT_PERMS_DELETE_USERS,
++    type: 'array',
++    default: [],
++  },
++  {
++    key: SETTINGS_KEYS.DEFAULT_PERMS_DELETE_GROUPS,
++    type: 'array',
++    default: [],
++  },
+   {
+     key: SETTINGS_KEYS.DASHBOARD_VIEWS_VISIBLE_IDS,
+     type: 'array',
+@@ -373,6 +388,11 @@ export const SETTINGS: UiSetting[] = [
+     type: 'boolean',
+     default: false,
+   },
++  {
++    key: SETTINGS_KEYS.DELETE_PERMISSIONS_ENABLED,
++    type: 'boolean',
++    default: false,
++  },
+   {
+     key: SETTINGS_KEYS.PDF_VIEWER_ZOOM_SETTING,
+     type: 'string',
+diff --git a/src-ui/src/app/data/workflow-action.ts b/src-ui/src/app/data/workflow-action.ts
+index abcb590c1097c0b6a8d1bb9c02ae2d0b06bd348f..9b9464dd17de77ab50fd132de73ff9129a7a7bd7 100644
+--- a/src-ui/src/app/data/workflow-action.ts
++++ b/src-ui/src/app/data/workflow-action.ts
+@@ -70,6 +70,10 @@ export interface WorkflowAction extends ObjectWithId {
+ 
+   assign_change_groups?: number[] // [Group.id]
+ 
++  assign_delete_users?: number[] // [User.id]
++
++  assign_delete_groups?: number[] // [Group.id]
++
+   assign_custom_fields?: number[] // [CustomField.id]
+ 
+   assign_custom_fields_values?: object
+@@ -102,6 +106,10 @@ export interface WorkflowAction extends ObjectWithId {
+ 
+   remove_change_groups?: number[] // [Group.id]
+ 
++  remove_delete_users?: number[] // [User.id]
++
++  remove_delete_groups?: number[] // [Group.id]
++
+   remove_all_permissions?: boolean
+ 
+   remove_custom_fields?: number[] // [CustomField.id]
+diff --git a/src-ui/src/app/services/permissions.service.ts b/src-ui/src/app/services/permissions.service.ts
+index 876ebc6964477fe74daed3df3c3967c8d75a6228..1b587dfe3a079c313c6e707125c4e88d9bd4fe68 100644
+--- a/src-ui/src/app/services/permissions.service.ts
++++ b/src-ui/src/app/services/permissions.service.ts
+@@ -98,6 +98,15 @@ export class PermissionsService {
+           this.currentUser.groups.includes(g)
+         ).length > 0
+       )
++    } else if (action === PermissionAction.Delete) {
++      return (
++        this.currentUserOwnsObject(object) ||
++        object.user_can_delete ||
++        object.permissions?.delete?.users.includes(this.currentUser.id) ||
++        object.permissions?.delete?.groups.filter((g) =>
++          this.currentUser.groups.includes(g)
++        ).length > 0
++      )
+     }
+   }
+ 
+diff --git a/src/documents/consumer.py b/src/documents/consumer.py
+index 653ff81f8023af5745b3290c6943630d97e8dcfd..dbbde283cb54cf6755138f0032ea77b1d720d7f2 100644
+--- a/src/documents/consumer.py
++++ b/src/documents/consumer.py
+@@ -235,9 +235,11 @@ class ConsumerPluginMixin:
+             document_id=document_id,
+             owner_id=self.metadata.owner_id if self.metadata.owner_id else None,
+             users_can_view=(self.metadata.view_users or [])
+-            + (self.metadata.change_users or []),
++            + (self.metadata.change_users or [])
++            + (self.metadata.delete_users or []),
+             groups_can_view=(self.metadata.view_groups or [])
+-            + (self.metadata.change_groups or []),
++            + (self.metadata.change_groups or [])
++            + (self.metadata.delete_groups or []),
+         )
+ 
+     def _fail(
+@@ -991,6 +993,8 @@ class ConsumerPlugin(
+             or self.metadata.view_groups is not None
+             or self.metadata.change_users is not None
+             or self.metadata.change_groups is not None
++            or self.metadata.delete_users is not None
++            or self.metadata.delete_groups is not None
+         ):
+             permissions: PermissionsSpec = {
+                 "view": {
+@@ -1001,6 +1005,10 @@ class ConsumerPlugin(
+                     "users": self.metadata.change_users or [],
+                     "groups": self.metadata.change_groups or [],
+                 },
++                "delete": {
++                    "users": self.metadata.delete_users or [],
++                    "groups": self.metadata.delete_groups or [],
++                },
+             }
+             set_permissions_for_objects(permissions, Document, [document.pk])
+ 
+diff --git a/src/documents/data_models.py b/src/documents/data_models.py
+index eecc58d6dc19c262e5485c21d132369fca5cdcde..3888be3653e3a08d6fcc0a1b5243aa55bb5a7a19 100644
+--- a/src/documents/data_models.py
++++ b/src/documents/data_models.py
+@@ -38,6 +38,8 @@ class DocumentMetadataOverrides:
+     view_groups: list[int] | None = None
+     change_users: list[int] | None = None
+     change_groups: list[int] | None = None
++    delete_users: list[int] | None = None
++    delete_groups: list[int] | None = None
+     custom_fields: dict | None = None
+     skip_asn_if_exists: bool = False
+     version_label: str | None = None
+@@ -103,6 +105,18 @@ class DocumentMetadataOverrides:
+             self.change_groups.extend(other.change_groups)
+             self.change_groups = list(set(self.change_groups))
+ 
++        if self.delete_users is None:
++            self.delete_users = other.delete_users
++        elif other.delete_users is not None:
++            self.delete_users.extend(other.delete_users)
++            self.delete_users = list(set(self.delete_users))
++
++        if self.delete_groups is None:
++            self.delete_groups = other.delete_groups
++        elif other.delete_groups is not None:
++            self.delete_groups.extend(other.delete_groups)
++            self.delete_groups = list(set(self.delete_groups))
++
+         if self.custom_fields is None:
+             self.custom_fields = other.custom_fields
+         elif other.custom_fields is not None:
+@@ -116,6 +130,7 @@ class DocumentMetadataOverrides:
+         Fills in the overrides from a document object
+         """
+         # documents.models imports this module, so this can't be a top-level import
++        from documents.permissions import PERMISSION_ACTIONS
+         from documents.permissions import get_permission_grantees
+ 
+         overrides = DocumentMetadataOverrides()
+@@ -127,11 +142,18 @@ class DocumentMetadataOverrides:
+         overrides.tag_ids = list(doc.tags.values_list("id", flat=True))
+         overrides.created = doc.created
+ 
+-        grantees = get_permission_grantees(type(doc), [doc.pk])[doc.pk]
++        # All of the actions, so that delete grants are kept while not enabled
++        grantees = get_permission_grantees(
++            type(doc),
++            [doc.pk],
++            actions=PERMISSION_ACTIONS,
++        )[doc.pk]
+         overrides.view_users = grantees["view"]["users"]
+         overrides.view_groups = grantees["view"]["groups"]
+         overrides.change_users = grantees["change"]["users"]
+         overrides.change_groups = grantees["change"]["groups"]
++        overrides.delete_users = grantees["delete"]["users"]
++        overrides.delete_groups = grantees["delete"]["groups"]
+         overrides.custom_fields = {
+             custom_field.field.id: custom_field.value
+             for custom_field in doc.custom_fields.select_related("field")
+diff --git a/src/documents/filters.py b/src/documents/filters.py
+index f641618e3f6b016c99b5a08120bd061e8ac84353..6f6522e44e1f181b9aba59552232afa68a7b709d 100644
+--- a/src/documents/filters.py
++++ b/src/documents/filters.py
+@@ -1142,11 +1142,14 @@ class PermittedObjectsFilter(BaseFilterBackend):
+ 
+     Set ``include_granted = False`` on a subclass for endpoints that
+     intentionally only show owned/unowned objects regardless of explicit
+-    shares (e.g. ``TrashView``).
++    shares, or ``perm_codename`` for those that require another permission
++    than view (e.g. ``TrashView``).
+     """
+ 
+     include_granted: bool = True
+     perm_codename: str | None = None
++    # Whether a grant on a soft-deleted object counts, see permitted_object_ids
++    include_deleted: bool = False
+     # A self-referencing foreign key whose target authorizes a row, so a row is
+     # judged by its parent's owner and grants (``Document.root_document``).
+     parent_field: str | None = None
+@@ -1176,6 +1179,7 @@ class PermittedObjectsFilter(BaseFilterBackend):
+                 request.user,
+                 model,
+                 perm,
++                include_deleted=self.include_deleted,
+                 parent_field=self.parent_field,
+             ),
+         )
+diff --git a/src/documents/migrations/0032_workflowaction_assign_delete_groups_and_more.py b/src/documents/migrations/0032_workflowaction_assign_delete_groups_and_more.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..96b6aa5b4dc960a30abf1c2b976e00ea3d268dc5
+--- /dev/null
++++ b/src/documents/migrations/0032_workflowaction_assign_delete_groups_and_more.py
+@@ -0,0 +1,56 @@
++# Generated by Django 5.2.20 on 2026-12-21 20:17
++
++from django.conf import settings
++from django.db import migrations
++from django.db import models
++
++
++class Migration(migrations.Migration):
++    dependencies = [
++        ("auth", "0012_alter_user_first_name_max_length"),
++        ("documents", "0031_ocrtemplate_ocrtemplatezone"),
++        migrations.swappable_dependency(settings.AUTH_USER_MODEL),
++    ]
++
++    operations = [
++        migrations.AddField(
++            model_name="workflowaction",
++            name="assign_delete_groups",
++            field=models.ManyToManyField(
++                blank=True,
++                related_name="+",
++                to="auth.group",
++                verbose_name="grant delete permissions to these groups",
++            ),
++        ),
++        migrations.AddField(
++            model_name="workflowaction",
++            name="assign_delete_users",
++            field=models.ManyToManyField(
++                blank=True,
++                related_name="+",
++                to=settings.AUTH_USER_MODEL,
++                verbose_name="grant delete permissions to these users",
++            ),
++        ),
++        migrations.AddField(
++            model_name="workflowaction",
++            name="remove_delete_groups",
++            field=models.ManyToManyField(
++                blank=True,
++                related_name="+",
++                to="auth.group",
++                verbose_name="remove delete permissions for these groups",
++            ),
++        ),
++        migrations.AddField(
++            model_name="workflowaction",
++            name="remove_delete_users",
++            field=models.ManyToManyField(
++                blank=True,
++                related_name="+",
++                to=settings.AUTH_USER_MODEL,
++                verbose_name="remove delete permissions for these users",
++            ),
++        ),
++    ]
+diff --git a/src/documents/models.py b/src/documents/models.py
+index 68b4f3b1601afa6dba074d6e4d3b56956e75e4f1..3d3352505bbf99f62468c129b572d6bbaa9305d8 100644
+--- a/src/documents/models.py
++++ b/src/documents/models.py
+@@ -2001,6 +2001,20 @@ class WorkflowAction(models.Model):
+         verbose_name=_("grant change permissions to these groups"),
+     )
+ 
++    assign_delete_users = models.ManyToManyField(
++        User,
++        blank=True,
++        related_name="+",
++        verbose_name=_("grant delete permissions to these users"),
++    )
++
++    assign_delete_groups = models.ManyToManyField(
++        Group,
++        blank=True,
++        related_name="+",
++        verbose_name=_("grant delete permissions to these groups"),
++    )
++
+     assign_custom_fields = models.ManyToManyField(
+         CustomField,
+         blank=True,
+@@ -2106,6 +2120,20 @@ class WorkflowAction(models.Model):
+         verbose_name=_("remove change permissions for these groups"),
+     )
+ 
++    remove_delete_users = models.ManyToManyField(
++        User,
++        blank=True,
++        related_name="+",
++        verbose_name=_("remove delete permissions for these users"),
++    )
++
++    remove_delete_groups = models.ManyToManyField(
++        Group,
++        blank=True,
++        related_name="+",
++        verbose_name=_("remove delete permissions for these groups"),
++    )
++
+     remove_all_permissions = models.BooleanField(
+         default=False,
+         verbose_name=_("remove all permissions"),
+diff --git a/src/documents/permissions.py b/src/documents/permissions.py
+index bf230550545da0c4091596bc6b0a9a06116aae63..6b96ce959bcd4dc49a62a1865d003a861d5525ca 100644
+--- a/src/documents/permissions.py
++++ b/src/documents/permissions.py
+@@ -11,6 +11,7 @@ from typing import TypeGuard
+ from typing import TypeVar
+ from typing import cast
+ 
++from django.conf import settings
+ from django.contrib.auth.models import Group
+ from django.contrib.auth.models import Permission
+ from django.contrib.auth.models import User
+@@ -36,9 +37,11 @@ from rest_framework.permissions import DjangoObjectPermissions
+ 
+ from documents.models import Document
+ from documents.versioning import get_root_document
++from paperless.models import ApplicationConfiguration
+ 
+-PermissionAction = Literal["view", "change"]
+-PERMISSION_ACTIONS: Final[tuple[PermissionAction, ...]] = ("view", "change")
++PermissionAction = Literal["view", "change", "delete"]
++# Weakest first, each action also grants the ones before it
++PERMISSION_ACTIONS: Final[tuple[PermissionAction, ...]] = ("view", "change", "delete")
+ 
+ 
+ class PermissionGrantees(TypedDict):
+@@ -64,6 +67,40 @@ class PermissionGranteesUpdate(TypedDict, total=False):
+ PermissionsSpec: TypeAlias = Mapping[PermissionAction, PermissionGranteesUpdate]
+ 
+ 
++def delete_permissions_enabled() -> bool:
++    """
++    Whether object-level delete permissions can be granted and are honored. When
++    they are not, only the owner or a superuser can delete an owned object, and
++    delete grants that already exist are kept but have no effect.
++
++    Most requests need this to check or list permissions, so it only reads the
++    one column instead of using a config class.
++    """
++    enabled = ApplicationConfiguration.objects.values_list(
++        "delete_permissions_enabled",
++        flat=True,
++    ).first()
++    return settings.DELETE_PERMISSIONS_ENABLED if enabled is None else enabled
++
++
++def enabled_permission_actions() -> tuple[PermissionAction, ...]:
++    """The actions that can currently be granted on an object."""
++    if delete_permissions_enabled():
++        return PERMISSION_ACTIONS
++    return tuple(action for action in PERMISSION_ACTIONS if action != "delete")
++
++
++def _is_disabled_delete_permission(perm: str) -> bool:
++    """
++    True if ``perm``, a codename with or without its app label, is a delete
++    permission while object-level delete permissions are not enabled.
++    """
++    return (
++        perm.rsplit(".", 1)[-1].startswith("delete_")
++        and not delete_permissions_enabled()
++    )
++
++
+ class PaperlessModelPermissions(DjangoModelPermissions):
+     """Require basic global model permissions."""
+ 
+@@ -95,8 +132,11 @@ class PaperlessObjectPermissions(DjangoObjectPermissions):
+         if hasattr(obj, "owner") and obj.owner is not None:
+             if request.user == obj.owner:
+                 return True
+-            else:
+-                return super().has_object_permission(request, view, obj)
++            allowed = super().has_object_permission(request, view, obj)
++            if allowed and request.method == "DELETE" and not request.user.is_superuser:
++                # Only allowed by a delete grant, which has to be enabled to count
++                return delete_permissions_enabled()
++            return allowed
+         else:
+             return True  # no owner
+ 
+@@ -152,7 +192,7 @@ def _apply_bulk_permission_entry(
+     identity_model: type[User] | type[Group],
+     identity_field: str,
+     ids: Iterable[int],
+-    codename: str,
++    revoke_codenames: Iterable[str],
+     permission_objs: list[Permission],
+     ctype: ContentType,
+     object_pks: list[str],
+@@ -167,7 +207,7 @@ def _apply_bulk_permission_entry(
+             perm_model.objects.filter(
+                 content_type=ctype,
+                 object_pk__in=object_pks,
+-                permission__codename=codename,
++                permission__codename__in=revoke_codenames,
+             )
+             .values_list(f"{identity_field}_id", flat=True)
+             .distinct(),
+@@ -177,7 +217,7 @@ def _apply_bulk_permission_entry(
+             perm_model.objects.filter(
+                 content_type=ctype,
+                 object_pk__in=object_pks,
+-                permission__codename=codename,
++                permission__codename__in=revoke_codenames,
+                 **{f"{identity_field}_id__in": remove_ids},
+             ).delete()
+ 
+@@ -207,9 +247,11 @@ def set_permissions_for_objects(
+     merge: bool = False,
+ ) -> None:
+     """
+-    Set the view/change grants for every object in ``pks``. With ``merge``,
+-    the given users and groups are added; without it, each given action's
+-    direct grants are replaced. Granting change also grants view, and an
++    Set the view/change/delete grants for every object in ``pks``. With
++    ``merge``, the given users and groups are added; without it, each given
++    action's direct grants are replaced. Granting change also grants view, and
++    granting delete also grants change and view. Conversely, replacing the view
++    or change grants revokes delete from everyone who is no longer listed. An
+     action entry with neither key is left untouched.
+ 
+     guardian's bulk assign_perm is avoided because it skips the direct row
+@@ -230,16 +272,22 @@ def set_permissions_for_objects(
+         if "users" not in entry and "groups" not in entry:
+             continue
+         implied_codenames = {f"{action}_{model_name}"}
+-        if action == "change":
++        if action in ("change", "delete"):
+             # change gives view too
+             implied_codenames.add(f"view_{model_name}")
++        if action == "delete":
++            # delete gives change too
++            implied_codenames.add(f"change_{model_name}")
+         permissions_by_action[action] = _resolve_permissions(
+             implied_codenames,
+             ctype,
+         )
+ 
+-    for action, entry in permissions.items():
+-        codename = f"{action}_{model_name}"
++    # In this order, a delete entry restores what the entries before it revoked
++    for action in PERMISSION_ACTIONS:
++        entry = permissions.get(action, {})
++        # delete does not outlive the view and change permissions it includes
++        revoke_codenames = {f"{action}_{model_name}", f"delete_{model_name}"}
+         permission_objs = permissions_by_action.get(action, [])
+ 
+         if "users" in entry:
+@@ -248,7 +296,7 @@ def set_permissions_for_objects(
+                 identity_model=User,
+                 identity_field="user",
+                 ids=entry["users"],
+-                codename=codename,
++                revoke_codenames=revoke_codenames,
+                 permission_objs=permission_objs,
+                 ctype=ctype,
+                 object_pks=object_pks,
+@@ -261,7 +309,7 @@ def set_permissions_for_objects(
+                 identity_model=Group,
+                 identity_field="group",
+                 ids=entry["groups"],
+-                codename=codename,
++                revoke_codenames=revoke_codenames,
+                 permission_objs=permission_objs,
+                 ctype=ctype,
+                 object_pks=object_pks,
+@@ -272,12 +320,13 @@ def set_permissions_for_objects(
+ def get_permission_grantees(
+     model: type[Model],
+     pks: Iterable[int],
+-    actions: Iterable[PermissionAction] = PERMISSION_ACTIONS,
++    actions: Iterable[PermissionAction] | None = None,
+ ) -> dict[int, dict[PermissionAction, PermissionGrantees]]:
+     """
+     Return the users and groups holding each of ``actions`` directly on each
+     object of ``model`` identified by ``pks``, in two queries however many
+-    objects are asked about.
++    objects are asked about. ``actions`` defaults to those that can currently be
++    granted, see ``enabled_permission_actions``.
+ 
+     Every requested pk and action has an entry, with empty lists where nothing
+     is granted. Ids are sorted. Group grants stay group ids rather than being
+@@ -285,7 +334,9 @@ def get_permission_grantees(
+     to current group membership.
+     """
+     pks = list(pks)
+-    actions = list(actions)
++    if not pks:
++        return {}
++    actions = list(enabled_permission_actions() if actions is None else actions)
+     model_name = model.__name__.lower()
+     action_by_codename: dict[str, PermissionAction] = {
+         f"{action}_{model_name}": action for action in actions
+@@ -293,7 +344,7 @@ def get_permission_grantees(
+     result: dict[int, dict[PermissionAction, PermissionGrantees]] = {
+         pk: {action: {"users": [], "groups": []} for action in actions} for pk in pks
+     }
+-    if not pks or not actions:
++    if not actions:
+         return result
+ 
+     ctype = ContentType.objects.get_for_model(model)
+@@ -384,6 +435,11 @@ def permitted_object_ids(
+     # codename, so just drop any prefix rather than silently under-permitting.
+     perm = perm.rsplit(".", 1)[-1]
+ 
++    if _is_disabled_delete_permission(perm):
++        return base_qs.filter(
++            Q(**{owner_field: user.pk}) | unowned,
++        ).values_list("id", flat=True)
++
+     content_type = ContentType.objects.get_for_model(model)
+     perm_filter = {
+         "permission__codename": perm,
+@@ -659,7 +715,14 @@ def has_perms_owner_aware(user, perms, obj):
+     if isinstance(obj, Document):
+         obj = get_root_document(obj)
+     checker = ObjectPermissionChecker(user)
+-    return obj.owner is None or obj.owner == user or checker.has_perm(perms, obj)
++    return (
++        obj.owner is None
++        or obj.owner == user
++        or (
++            checker.has_perm(perms, obj)
++            and (user.is_superuser or not _is_disabled_delete_permission(perms))
++        )
++    )
+ 
+ 
+ # HEAD is deliberately absent: GlobalPermissionsByMethod checks it against GET.
+@@ -793,27 +856,32 @@ def has_document_operation_permissions(
+ 
+     # check ownership for methods that change original document
+     if (
+-        (
++        has_perms
++        and method
++        in [
++            bulk_edit.set_permissions,
++            bulk_edit.rotate,
++            bulk_edit.delete_pages,
++            bulk_edit.edit_pdf,
++            bulk_edit.merge_as_versions,
++            bulk_edit.remove_password,
++            bulk_edit.run_workflow,
++        ]
++    ) or (method == bulk_edit.edit_pdf and parameters.get("update_document")):
++        has_perms = has_perms and user_is_owner_of_all_documents
++
++    # check object delete permissions for methods that delete the documents,
++    # which only the owner has unless delete permissions are enabled
++    if method == bulk_edit.delete or (
++        method in [bulk_edit.merge, bulk_edit.split]
++        and parameters.get("delete_originals")
++    ):
++        has_perms = (
+             has_perms
+-            and method
+-            in [
+-                bulk_edit.set_permissions,
+-                bulk_edit.delete,
+-                bulk_edit.rotate,
+-                bulk_edit.delete_pages,
+-                bulk_edit.edit_pdf,
+-                bulk_edit.merge_as_versions,
+-                bulk_edit.remove_password,
+-                bulk_edit.run_workflow,
+-            ]
+-        )
+-        or (
+-            method in [bulk_edit.merge, bulk_edit.split]
+-            and parameters.get("delete_originals")
++            and not Document.global_objects.filter(pk__in=documents)
++            .exclude(pk__in=permitted_document_ids(user, perm="delete_document"))
++            .exists()
+         )
+-        or (method == bulk_edit.edit_pdf and parameters.get("update_document"))
+-    ):
+-        has_perms = has_perms and user_is_owner_of_all_documents
+ 
+     # check global add permissions for methods that create documents
+     if (
+diff --git a/src/documents/serialisers.py b/src/documents/serialisers.py
+index fb4572422e83b0aabe12426077f4ccca25110018..ccd5f345200a2cbda043438e19a4c150844ba8f3 100644
+--- a/src/documents/serialisers.py
++++ b/src/documents/serialisers.py
+@@ -5,6 +5,7 @@ import math
+ import re
+ from datetime import datetime
+ from datetime import timedelta
++from functools import cached_property
+ from typing import TYPE_CHECKING
+ from typing import Any
+ from typing import NotRequired
+@@ -82,6 +83,8 @@ from documents.permissions import PermissionAction
+ from documents.permissions import PermissionGrantees
+ from documents.permissions import PermissionGranteesUpdate
+ from documents.permissions import PermissionsSpec
++from documents.permissions import delete_permissions_enabled
++from documents.permissions import enabled_permission_actions
+ from documents.permissions import get_document_count_filter_for_user
+ from documents.permissions import get_permission_grantees
+ from documents.permissions import has_perms_owner_aware
+@@ -250,11 +253,12 @@ class SetPermissionsMixin:
+         return groups
+ 
+     def validate_set_permissions(self, set_permissions=None) -> PermissionsSpec:
++        actions = enabled_permission_actions()
+         permissions_dict: dict[PermissionAction, PermissionGranteesUpdate] = {
+-            action: {} for action in PERMISSION_ACTIONS
++            action: {} for action in actions
+         }
+         if set_permissions is not None:
+-            for action in PERMISSION_ACTIONS:
++            for action in actions:
+                 if action in set_permissions:
+                     if "users" in set_permissions[action]:
+                         users = set_permissions[action]["users"]
+@@ -298,6 +302,7 @@ class PermissionSetSerializer(serializers.Serializer[dict[str, Any]]):
+ class SetPermissionsSerializer(serializers.Serializer[dict[str, Any]]):
+     view = PermissionSetSerializer(required=False)
+     change = PermissionSetSerializer(required=False)
++    delete = PermissionSetSerializer(required=False)
+ 
+     def to_internal_value(self, data):
+         if isinstance(data, dict):
+@@ -306,6 +311,10 @@ class SetPermissionsSerializer(serializers.Serializer[dict[str, Any]]):
+                 raise serializers.ValidationError(
+                     {key: "Unknown permission action." for key in sorted(unknown_keys)},
+                 )
++            if "delete" in data and not delete_permissions_enabled():
++                raise serializers.ValidationError(
++                    {"delete": "Delete permissions are not enabled."},
++                )
+         return super().to_internal_value(data)
+ 
+ 
+@@ -321,6 +330,7 @@ class OwnedObjectSerializer(
+             try:
+                 if self.full_perms:
+                     self.fields.pop("user_can_change")
++                    self.fields.pop("user_can_delete")
+                     self.fields.pop("is_shared_by_requester")
+                 else:
+                     self.fields.pop("permissions")
+@@ -357,6 +367,20 @@ class OwnedObjectSerializer(
+                         },
+                     },
+                 },
++                "delete": {
++                    "type": "object",
++                    "description": "Only present if delete permissions are enabled.",
++                    "properties": {
++                        "users": {
++                            "type": "array",
++                            "items": {"type": "integer"},
++                        },
++                        "groups": {
++                            "type": "array",
++                            "items": {"type": "integer"},
++                        },
++                    },
++                },
+             },
+         },
+     )
+@@ -368,6 +392,22 @@ class OwnedObjectSerializer(
+         return get_permission_grantees(type(obj), [obj.pk])[obj.pk]
+ 
+     def get_user_can_change(self, obj) -> bool:
++        return self._user_has_object_permission(obj, "change")
++
++    def get_user_can_delete(self, obj: Any) -> bool:
++        return self._user_has_object_permission(obj, "delete")
++
++    @cached_property
++    def _delete_permissions_enabled(self) -> bool:
++        # Read once for all of the objects in a list
++        return delete_permissions_enabled()
++
++    @cached_property
++    def _permission_checker(self) -> ObjectPermissionChecker:
++        # Fetches the permissions of an object once, however many are checked
++        return ObjectPermissionChecker(self.user)
++
++    def _user_has_object_permission(self, obj: Any, action: PermissionAction) -> bool:
+         if obj.owner is None or obj.owner == self.user:
+             return True
+         if self.user is None:
+@@ -383,19 +423,23 @@ class OwnedObjectSerializer(
+         # which would otherwise query the permission tables once per row.
+         grantees_by_pk = self.context.get("permission_grantees")
+         if grantees_by_pk is not None:
+-            change = grantees_by_pk.get(obj.pk, {}).get("change")
+-            if change is None:
++            grantees = grantees_by_pk.get(obj.pk, {}).get(action)
++            if grantees is None:
+                 return False
+-            if self.user.pk in change["users"]:
++            if self.user.pk in grantees["users"]:
+                 return True
+             user_group_ids = getattr(self, "_user_group_ids", None)
+             if user_group_ids is None:
+                 user_group_ids = set(self.user.groups.values_list("id", flat=True))
+                 self._user_group_ids = user_group_ids
+-            return bool(user_group_ids.intersection(change["groups"]))
++            return bool(user_group_ids.intersection(grantees["groups"]))
+ 
+-        checker = ObjectPermissionChecker(self.user)
+-        return checker.has_perm(f"change_{obj.__class__.__name__.lower()}", obj)
++        if action == "delete" and not self._delete_permissions_enabled:
++            return False
++        return self._permission_checker.has_perm(
++            f"{action}_{obj.__class__.__name__.lower()}",
++            obj,
++        )
+ 
+     @staticmethod
+     def get_shared_object_pks(objects: Iterable):
+@@ -439,6 +483,7 @@ class OwnedObjectSerializer(
+ 
+     permissions = SerializerMethodField(read_only=True, required=False)
+     user_can_change = SerializerMethodField(read_only=True, required=False)
++    user_can_delete = SerializerMethodField(read_only=True, required=False)
+     is_shared_by_requester = SerializerMethodField(read_only=True, required=False)
+ 
+     set_permissions = SetPermissionsSerializer(
+@@ -540,6 +585,7 @@ class CorrespondentSerializer(MatchingModelSerializer, OwnedObjectSerializer):
+             "owner",
+             "permissions",
+             "user_can_change",
++            "user_can_delete",
+             "set_permissions",
+         )
+ 
+@@ -558,6 +604,7 @@ class DocumentTypeSerializer(MatchingModelSerializer, OwnedObjectSerializer):
+             "owner",
+             "permissions",
+             "user_can_change",
++            "user_can_delete",
+             "set_permissions",
+         )
+ 
+@@ -654,6 +701,7 @@ class TagSerializer(MatchingModelSerializer, OwnedObjectSerializer):
+             "owner",
+             "permissions",
+             "user_can_change",
++            "user_can_delete",
+             "set_permissions",
+             "parent",
+             "children",
+@@ -1287,6 +1335,7 @@ class DocumentSerializer(
+             "owner",
+             "permissions",
+             "user_can_change",
++            "user_can_delete",
+             "is_shared_by_requester",
+             "set_permissions",
+             "notes",
+@@ -1396,6 +1445,7 @@ class SavedViewSerializer(OwnedObjectSerializer):
+             "owner",
+             "permissions",
+             "user_can_change",
++            "user_can_delete",
+             "set_permissions",
+         ]
+ 
+@@ -2645,6 +2695,7 @@ class StoragePathSerializer(MatchingModelSerializer, OwnedObjectSerializer):
+             "owner",
+             "permissions",
+             "user_can_change",
++            "user_can_delete",
+             "set_permissions",
+         )
+ 
+@@ -3362,6 +3413,8 @@ class WorkflowActionSerializer(serializers.ModelSerializer[WorkflowAction]):
+             "assign_view_groups",
+             "assign_change_users",
+             "assign_change_groups",
++            "assign_delete_users",
++            "assign_delete_groups",
+             "assign_custom_fields",
+             "assign_custom_fields_values",
+             "remove_all_tags",
+@@ -3381,6 +3434,8 @@ class WorkflowActionSerializer(serializers.ModelSerializer[WorkflowAction]):
+             "remove_view_groups",
+             "remove_change_users",
+             "remove_change_groups",
++            "remove_delete_users",
++            "remove_delete_groups",
+             "email",
+             "webhook",
+             "passwords",
+@@ -3627,6 +3682,8 @@ class WorkflowSerializer(serializers.ModelSerializer[Workflow]):
+                 assign_view_groups = action.pop("assign_view_groups", None)
+                 assign_change_users = action.pop("assign_change_users", None)
+                 assign_change_groups = action.pop("assign_change_groups", None)
++                assign_delete_users = action.pop("assign_delete_users", None)
++                assign_delete_groups = action.pop("assign_delete_groups", None)
+                 assign_custom_fields = action.pop("assign_custom_fields", None)
+                 remove_tags = action.pop("remove_tags", None)
+                 remove_correspondents = action.pop("remove_correspondents", None)
+@@ -3638,6 +3695,8 @@ class WorkflowSerializer(serializers.ModelSerializer[Workflow]):
+                 remove_view_groups = action.pop("remove_view_groups", None)
+                 remove_change_users = action.pop("remove_change_users", None)
+                 remove_change_groups = action.pop("remove_change_groups", None)
++                remove_delete_users = action.pop("remove_delete_users", None)
++                remove_delete_groups = action.pop("remove_delete_groups", None)
+ 
+                 email_data = action.pop("email", None)
+                 webhook_data = action.pop("webhook", None)
+@@ -3677,6 +3736,10 @@ class WorkflowSerializer(serializers.ModelSerializer[Workflow]):
+                     action_instance.assign_change_users.set(assign_change_users)
+                 if assign_change_groups is not None:
+                     action_instance.assign_change_groups.set(assign_change_groups)
++                if assign_delete_users is not None:
++                    action_instance.assign_delete_users.set(assign_delete_users)
++                if assign_delete_groups is not None:
++                    action_instance.assign_delete_groups.set(assign_delete_groups)
+                 if assign_custom_fields is not None:
+                     action_instance.assign_custom_fields.set(assign_custom_fields)
+                 if remove_tags is not None:
+@@ -3699,6 +3762,10 @@ class WorkflowSerializer(serializers.ModelSerializer[Workflow]):
+                     action_instance.remove_change_users.set(remove_change_users)
+                 if remove_change_groups is not None:
+                     action_instance.remove_change_groups.set(remove_change_groups)
++                if remove_delete_users is not None:
++                    action_instance.remove_delete_users.set(remove_delete_users)
++                if remove_delete_groups is not None:
++                    action_instance.remove_delete_groups.set(remove_delete_groups)
+ 
+                 set_actions.append(action_instance)
+ 
+@@ -4045,6 +4112,7 @@ class OcrTemplateSerializer(MatchRuleSerializer, OwnedObjectSerializer):
+             "owner",
+             "permissions",
+             "user_can_change",
++            "user_can_delete",
+             "set_permissions",
+         ]
+         read_only_fields = ["created", "updated"]
+diff --git a/src/documents/views.py b/src/documents/views.py
+index 929e56364db7c84162ba5b6f847e0120b7865b20..347563eb2abc042bcf83b37e754872e92b81c9a6 100644
+--- a/src/documents/views.py
++++ b/src/documents/views.py
+@@ -186,6 +186,7 @@ from documents.permissions import TrashPermissions
+ from documents.permissions import ViewDocumentsPermissions
+ from documents.permissions import ViewOcrTemplatesPermissions
+ from documents.permissions import annotate_document_count_for_related_queryset
++from documents.permissions import delete_permissions_enabled
+ from documents.permissions import get_document_count_filter_for_user
+ from documents.permissions import get_permission_grantees
+ from documents.permissions import has_document_operation_permissions
+@@ -646,6 +647,11 @@ class TagViewSet(PermissionsAwareDocumentCountMixin, ModelViewSet[Tag]):
+         context["document_count_filter"] = self.get_document_count_filter()
+         if hasattr(self, "_children_map"):
+             context["children_map"] = self._children_map
++            # The page only holds the top level, its descendants are nested in it
++            grantees = context["permission_grantees"]
++            grantees.update(
++                get_permission_grantees(Tag, self._hierarchy.descendants(grantees)),
++            )
+         return context
+ 
+     def list(self, request, *args, **kwargs):
+@@ -657,7 +663,8 @@ class TagViewSet(PermissionsAwareDocumentCountMixin, ModelViewSet[Tag]):
+         queryset = queryset.order_by(*ordering)
+ 
+         all_tags = list(queryset)
+-        descendant_pks = Tag.get_hierarchy().descendants(t.pk for t in all_tags)
++        self._hierarchy = Tag.get_hierarchy()
++        descendant_pks = self._hierarchy.descendants(t.pk for t in all_tags)
+ 
+         if descendant_pks:
+             user = getattr(getattr(self, "request", None), "user", None)
+@@ -4356,6 +4363,8 @@ class UiSettingsView(GenericAPIView[Any]):
+ 
+         ui_settings["email_enabled"] = settings.EMAIL_ENABLED
+ 
++        ui_settings["delete_permissions_enabled"] = delete_permissions_enabled()
++
+         ai_config = AIConfig()
+ 
+         ui_settings["ai_enabled"] = ai_config.ai_enabled
+@@ -5362,13 +5371,14 @@ class BulkEditObjectsView(PassUserMixin):
+ 
+         if not user.is_superuser:
+             perm = f"documents.{perm_codename}"
+-            # Limited to the owner (or unowned), same as documents, see BulkEditView
+-            has_perms = (
+-                user.has_perm(perm)
+-                and not objs.exclude(
+-                    Q(owner=user) | Q(owner__isnull=True),
+-                ).exists()
++            # Same as documents, see BulkEditView: setting permissions is limited to
++            # the owner (or unowned), deleting requires object delete permissions
++            permitted = (
++                Q(owner=user) | Q(owner__isnull=True)
++                if operation == "set_permissions"
++                else Q(pk__in=permitted_object_ids(user, object_class, perm_codename))
+             )
++            has_perms = user.has_perm(perm) and not objs.exclude(permitted).exists()
+ 
+             if not has_perms:
+                 return HttpResponseForbidden("Insufficient permissions")
+@@ -5922,7 +5932,10 @@ class TrashView(ListModelMixin, PassUserMixin):
+     serializer_class = TrashSerializer
+ 
+     class _TrashPermittedObjectsFilter(PermittedObjectsFilter):
+-        include_granted = False
++        # Lists what post() allows the user to restore or permanently delete, so
++        # being able to view a document is not enough to see it in the trash
++        perm_codename = "delete_document"
++        include_deleted = True
+         parent_field = "root_document"
+ 
+     filter_backends = (_TrashPermittedObjectsFilter,)
+diff --git a/src/documents/workflows/mutations.py b/src/documents/workflows/mutations.py
+index 1291b2d649328321ae310e079a075e9ff5eec92f..86a583a5fa1a8fb145a108a521cdaf2ba7667cc5 100644
+--- a/src/documents/workflows/mutations.py
++++ b/src/documents/workflows/mutations.py
+@@ -103,6 +103,8 @@ def apply_assignment_to_document(
+             action.has_assign_view_groups,
+             action.has_assign_change_users,
+             action.has_assign_change_groups,
++            action.has_assign_delete_users,
++            action.has_assign_delete_groups,
+         ],
+     ):
+         permissions: PermissionsSpec = {
+@@ -114,6 +116,10 @@ def apply_assignment_to_document(
+                 "users": action.assign_change_users.values_list("id", flat=True),
+                 "groups": action.assign_change_groups.values_list("id", flat=True),
+             },
++            "delete": {
++                "users": action.assign_delete_users.values_list("id", flat=True),
++                "groups": action.assign_delete_groups.values_list("id", flat=True),
++            },
+         }
+         set_permissions_for_objects(
+             permissions,
+@@ -162,6 +168,8 @@ def apply_assignment_to_overrides(
+             action.has_assign_view_groups,
+             action.has_assign_change_users,
+             action.has_assign_change_groups,
++            action.has_assign_delete_users,
++            action.has_assign_delete_groups,
+         ],
+     ):
+         overrides.view_users = list(
+@@ -188,6 +196,18 @@ def apply_assignment_to_overrides(
+                 + list(action.assign_change_groups.values_list("id", flat=True)),
+             ),
+         )
++        overrides.delete_users = list(
++            set(
++                (overrides.delete_users or [])
++                + list(action.assign_delete_users.values_list("id", flat=True)),
++            ),
++        )
++        overrides.delete_groups = list(
++            set(
++                (overrides.delete_groups or [])
++                + list(action.assign_delete_groups.values_list("id", flat=True)),
++            ),
++        )
+ 
+     if action.has_assign_custom_fields:
+         if overrides.custom_fields is None:
+@@ -250,6 +270,7 @@ def apply_removal_to_document(
+         permissions: PermissionsSpec = {
+             "view": {"users": [], "groups": []},
+             "change": {"users": [], "groups": []},
++            "delete": {"users": [], "groups": []},
+         }
+         set_permissions_for_objects(
+             permissions,
+@@ -264,6 +285,8 @@ def apply_removal_to_document(
+             action.has_remove_view_groups,
+             action.has_remove_change_users,
+             action.has_remove_change_groups,
++            action.has_remove_delete_users,
++            action.has_remove_delete_groups,
+         ],
+     ):
+         for user in action.remove_view_users.all():
+@@ -274,6 +297,16 @@ def apply_removal_to_document(
+             remove_perm("view_document", group, document)
+         for group in action.remove_change_groups.all():
+             remove_perm("change_document", group, document)
++        # delete does not outlive the view and change permissions it includes
++        for grantee in (
++            *action.remove_view_users.all(),
++            *action.remove_change_users.all(),
++            *action.remove_delete_users.all(),
++            *action.remove_view_groups.all(),
++            *action.remove_change_groups.all(),
++            *action.remove_delete_groups.all(),
++        ):
++            remove_perm("delete_document", grantee, document)
+ 
+     if action.remove_all_custom_fields:
+         CustomFieldInstance.objects.filter(document=document).hard_delete()
+@@ -331,12 +364,16 @@ def apply_removal_to_overrides(
+         overrides.view_groups = None
+         overrides.change_users = None
+         overrides.change_groups = None
++        overrides.delete_users = None
++        overrides.delete_groups = None
+     elif any(
+         [
+             action.has_remove_view_users,
+             action.has_remove_view_groups,
+             action.has_remove_change_users,
+             action.has_remove_change_groups,
++            action.has_remove_delete_users,
++            action.has_remove_delete_groups,
+         ],
+     ):
+         if overrides.view_users:
+@@ -355,6 +392,31 @@ def apply_removal_to_overrides(
+                 pk__in=overrides.change_groups,
+             ):
+                 overrides.change_groups.remove(group.pk)
++        # delete does not outlive the view and change permissions it includes
++        if overrides.delete_users:
++            removed_user_ids = {
++                user.pk
++                for user in (
++                    *action.remove_view_users.all(),
++                    *action.remove_change_users.all(),
++                    *action.remove_delete_users.all(),
++                )
++            }
++            overrides.delete_users = [
++                pk for pk in overrides.delete_users if pk not in removed_user_ids
++            ]
++        if overrides.delete_groups:
++            removed_group_ids = {
++                group.pk
++                for group in (
++                    *action.remove_view_groups.all(),
++                    *action.remove_change_groups.all(),
++                    *action.remove_delete_groups.all(),
++                )
++            }
++            overrides.delete_groups = [
++                pk for pk in overrides.delete_groups if pk not in removed_group_ids
++            ]
+ 
+     if action.remove_all_custom_fields:
+         overrides.custom_fields = None
+diff --git a/src/documents/workflows/utils.py b/src/documents/workflows/utils.py
+index 13a174aeacf81b36a44b5b2e6aa2db9af36d2b2d..a818296921ca09fa2b265d0ae759c1e3ab4e7904 100644
+--- a/src/documents/workflows/utils.py
++++ b/src/documents/workflows/utils.py
+@@ -35,12 +35,16 @@ def get_workflows_for_trigger(
+             "assign_view_groups",
+             "assign_change_users",
+             "assign_change_groups",
++            "assign_delete_users",
++            "assign_delete_groups",
+             "assign_custom_fields",
+             "remove_tags",
+             "remove_view_users",
+             "remove_view_groups",
+             "remove_change_users",
+             "remove_change_groups",
++            "remove_delete_users",
++            "remove_delete_groups",
+             "remove_correspondents",
+             "remove_document_types",
+             "remove_storage_paths",
+@@ -73,6 +77,16 @@ def get_workflows_for_trigger(
+                     workflowaction_id=OuterRef("pk"),
+                 ),
+             ),
++            has_assign_delete_users=Exists(
++                WorkflowAction.assign_delete_users.through.objects.filter(
++                    workflowaction_id=OuterRef("pk"),
++                ),
++            ),
++            has_assign_delete_groups=Exists(
++                WorkflowAction.assign_delete_groups.through.objects.filter(
++                    workflowaction_id=OuterRef("pk"),
++                ),
++            ),
+             has_assign_custom_fields=Exists(
+                 WorkflowAction.assign_custom_fields.through.objects.filter(
+                     workflowaction_id=OuterRef("pk"),
+@@ -98,6 +112,16 @@ def get_workflows_for_trigger(
+                     workflowaction_id=OuterRef("pk"),
+                 ),
+             ),
++            has_remove_delete_users=Exists(
++                WorkflowAction.remove_delete_users.through.objects.filter(
++                    workflowaction_id=OuterRef("pk"),
++                ),
++            ),
++            has_remove_delete_groups=Exists(
++                WorkflowAction.remove_delete_groups.through.objects.filter(
++                    workflowaction_id=OuterRef("pk"),
++                ),
++            ),
+             has_remove_custom_fields=Exists(
+                 WorkflowAction.remove_custom_fields.through.objects.filter(
+                     workflowaction_id=OuterRef("pk"),
+diff --git a/src/paperless/migrations/0019_applicationconfiguration_delete_permissions_enabled.py b/src/paperless/migrations/0019_applicationconfiguration_delete_permissions_enabled.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..372799a67b26b0fc0c696bb6222d4bc54c52108b
+--- /dev/null
++++ b/src/paperless/migrations/0019_applicationconfiguration_delete_permissions_enabled.py
+@@ -0,0 +1,21 @@
++# Generated by Django 5.2.20 on 2026-12-21 20:17
++
++from django.db import migrations
++from django.db import models
++
++
++class Migration(migrations.Migration):
++    dependencies = [
++        ("paperless", "0018_applicationconfiguration_barcode_store_values"),
++    ]
++
++    operations = [
++        migrations.AddField(
++            model_name="applicationconfiguration",
++            name="delete_permissions_enabled",
++            field=models.BooleanField(
++                null=True,
++                verbose_name="Enables object-level delete permissions",
++            ),
++        ),
++    ]
+diff --git a/src/paperless/models.py b/src/paperless/models.py
+index 5dd502dfbeee7e857000f2c8051dc1fc0b6eca67..a52db5039469ff6f0f60a73b01f7ff16e6f62ee3 100644
+--- a/src/paperless/models.py
++++ b/src/paperless/models.py
+@@ -220,6 +220,12 @@ class ApplicationConfiguration(AbstractSingletonModel):
+         upload_to="logo/",
+     )
+ 
++    # PAPERLESS_DELETE_PERMISSIONS_ENABLED
++    delete_permissions_enabled = models.BooleanField(
++        verbose_name=_("Enables object-level delete permissions"),
++        null=True,
++    )
++
+     """
+     Settings for the barcode scanner
+     """
+diff --git a/src/paperless/settings/__init__.py b/src/paperless/settings/__init__.py
+index 4125db3681592dd79e3fc7cceb02f75f71889edd..6f30f698869fd6009edb12c6471477dccfb8565a 100644
+--- a/src/paperless/settings/__init__.py
++++ b/src/paperless/settings/__init__.py
+@@ -1092,6 +1092,12 @@ if ENABLE_UPDATE_CHECK != "default":
+ APP_TITLE = os.getenv("PAPERLESS_APP_TITLE", None)
+ APP_LOGO = os.getenv("PAPERLESS_APP_LOGO", None)
+ 
++# Whether object-level delete permissions can be granted and are honored
++DELETE_PERMISSIONS_ENABLED = get_bool_from_env(
++    "PAPERLESS_DELETE_PERMISSIONS_ENABLED",
++    "NO",
++)
++
+ ###############################################################################
+ # Machine Learning                                                            #
+ ###############################################################################
+diff --git a/src/paperless_mail/serialisers.py b/src/paperless_mail/serialisers.py
+index 708852e26eace06ebbe5b6ac3353e026e413c1be..f3fd5c61816f90856a4e67bd55f6a15d0974f008 100644
+--- a/src/paperless_mail/serialisers.py
++++ b/src/paperless_mail/serialisers.py
+@@ -33,6 +33,7 @@ class MailAccountSerializer(OwnedObjectSerializer):
+             "is_token",
+             "owner",
+             "user_can_change",
++            "user_can_delete",
+             "permissions",
+             "set_permissions",
+             "account_type",
+@@ -106,6 +107,7 @@ class MailRuleSerializer(OwnedObjectSerializer):
+             "pdf_layout",
+             "owner",
+             "user_can_change",
++            "user_can_delete",
+             "permissions",
+             "set_permissions",
+             "stop_processing",
+-- 
+2.43.0
+
