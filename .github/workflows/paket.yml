@@ -110,6 +110,8 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends postgresql redis-server libmagic1
+          # Für die Tests von Paperless, wie in dessen eigener CI
+          sudo apt-get install -yq --no-install-recommends unpaper tesseract-ocr ghostscript poppler-utils qpdf
           sudo systemctl stop postgresql redis-server
       - name: Paket bauen
         run: bash skripte/bauen.sh "$VERSION"
