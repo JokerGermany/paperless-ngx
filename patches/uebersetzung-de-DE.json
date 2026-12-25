@@ -28,5 +28,10 @@
     "id": "8484850693037141923",
     "quelle": "Allows owners to grant other users and groups permission to delete individual objects. Otherwise only the owner can delete them.",
     "text": "Eigentümer können anderen Benutzern und Gruppen erlauben, einzelne Objekte zu löschen. Andernfalls kann nur der Eigentümer sie löschen."
+  },
+  {
+    "id": "724015319018246736",
+    "quelle": "This operation will permanently delete all of your own documents in the trash.",
+    "text": "Dieser Vorgang löscht alle eigenen Dokumente im Papierkorb endgültig."
   }
 ]

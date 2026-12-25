@@ -1,7 +1,7 @@
-From f404ba3569cfa478f433e740e463324ec0b9c7cc Mon Sep 17 00:00:00 2001
+From ceb837a52040552424f6e03e54e01e9c127b147f Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Mon, 21 Dec 2026 23:09:48 +0100
-Subject: [PATCH 1/2] Feature: object-level delete permissions
+Date: Fri, 25 Dec 2026 14:53:38 +0100
+Subject: [PATCH] Feature: object-level delete permissions
 
 Owners can grant other users and groups permission to delete individual
 objects, in addition to view and edit. Granting delete also grants edit and
@@ -13,8 +13,8 @@ default, delete permissions can't be granted, and ones that already exist, e.g.
 because they were set in the Django admin, have no effect.
 
 Users with delete permissions for a document can delete it and its versions,
-also in bulk or by merging and deleting the originals, and can restore or
-permanently delete it from the trash. Changing permissions and everything else
+also in bulk or by merging and deleting the originals, and can restore it from
+the trash. Permanently deleting it is still up to the owner. Changing permissions and everything else
 that is limited to the owner still is.
 
 Also fixes user_can_change of nested tags in the tag list, which was false for
@@ -24,6 +24,8 @@ This change was written by Claude, an AI assistant.
 ---
  .../admin/settings/settings.component.html    |  32 ++++
  .../admin/settings/settings.component.ts      |  20 +++
+ .../admin/trash/trash.component.html          |   8 +-
+ .../components/admin/trash/trash.component.ts |  29 +++-
  .../merge-confirm-dialog.component.html       |   2 +-
  .../merge-confirm-dialog.component.ts         |  12 +-
  .../edit-dialog/edit-dialog.component.ts      |  12 ++
@@ -58,14 +60,14 @@ This change was written by Claude, an AI assistant.
  src/documents/models.py                       |  28 ++++
  src/documents/permissions.py                  | 146 +++++++++++++-----
  src/documents/serialisers.py                  |  84 +++++++++-
- src/documents/views.py                        |  29 +++-
+ src/documents/views.py                        |  40 ++++-
  src/documents/workflows/mutations.py          |  62 ++++++++
  src/documents/workflows/utils.py              |  24 +++
  ...onfiguration_delete_permissions_enabled.py |  21 +++
  src/paperless/models.py                       |   6 +
  src/paperless/settings/__init__.py            |   6 +
  src/paperless_mail/serialisers.py             |   2 +
- 43 files changed, 800 insertions(+), 92 deletions(-)
+ 45 files changed, 842 insertions(+), 98 deletions(-)
  create mode 100644 src/documents/migrations/0032_workflowaction_assign_delete_groups_and_more.py
  create mode 100644 src/paperless/migrations/0019_applicationconfiguration_delete_permissions_enabled.py
 
@@ -164,6 +166,113 @@ index c1a51e53d446b4f21e9b4384215ee07f364f0b65..fdc70defd95e90e8ba9dff4661fbe6e4
      this.settings.set(
        SETTINGS_KEYS.TAGS_SHOW_HIERARCHY,
        this.settingsForm.value.tagsShowHierarchy
+diff --git a/src-ui/src/app/components/admin/trash/trash.component.html b/src-ui/src/app/components/admin/trash/trash.component.html
+index 372735efe3ca9664068c330e7e9eb60daffd3d91..8ff6f0de0281e635578f55e35199c34a62788987 100644
+--- a/src-ui/src/app/components/admin/trash/trash.component.html
++++ b/src-ui/src/app/components/admin/trash/trash.component.html
+@@ -10,10 +10,10 @@
+     <button type="button" class="btn btn-sm btn-outline-primary" (click)="restoreAll(selectedDocuments())" [disabled]="selectedDocuments().size === 0">
+         <pngx-bs-icon name="arrow-counterclockwise" class="me-1"></pngx-bs-icon><ng-container i18n>Restore selected</ng-container>
+     </button>
+-    <button type="button" class="btn btn-sm btn-outline-danger" (click)="emptyTrash(selectedDocuments())" [disabled]="selectedDocuments().size === 0">
++    <button type="button" class="btn btn-sm btn-outline-danger" (click)="emptyTrash(selectedDocuments())" [disabled]="selectedDocuments().size === 0 || !ownsAllSelected()">
+         <pngx-bs-icon name="trash" class="me-1"></pngx-bs-icon><ng-container i18n>Delete selected</ng-container>
+     </button>
+-    <button type="button" class="btn btn-sm btn-outline-danger" (click)="emptyTrash()" [disabled]="documentsInTrash().length === 0">
++    <button type="button" class="btn btn-sm btn-outline-danger" (click)="emptyTrash()" [disabled]="!mayOwnDocuments()">
+         <pngx-bs-icon name="trash" class="me-1"></pngx-bs-icon><ng-container i18n>Empty trash</ng-container>
+     </button>
+ </pngx-page-header>
+@@ -71,7 +71,7 @@
+                         </button>
+                         <div ngbDropdownMenu aria-labelledby="actionsMenuMobile">
+                             <button (click)="restore(document)" ngbDropdownItem i18n>Restore</button>
+-                            <button (click)="delete(document)" ngbDropdownItem i18n>Delete</button>
++                            <button (click)="delete(document)" ngbDropdownItem [disabled]="!ownsDocument(document)" i18n>Delete</button>
+                         </div>
+                         </div>
+                     </div>
+@@ -79,7 +79,7 @@
+                         <button class="btn btn-sm btn-outline-secondary" (click)="restore(document); $event.stopPropagation();">
+                             <pngx-bs-icon width="1em" height="1em" name="arrow-counterclockwise" class="me-1"></pngx-bs-icon><ng-container i18n>Restore</ng-container>
+                         </button>
+-                        <button class="btn btn-sm btn-outline-danger" (click)="delete(document); $event.stopPropagation();">
++                        <button class="btn btn-sm btn-outline-danger" (click)="delete(document); $event.stopPropagation();" [disabled]="!ownsDocument(document)">
+                             <pngx-bs-icon width="1em" height="1em" name="trash" class="me-1"></pngx-bs-icon><ng-container i18n>Delete</ng-container>
+                         </button>
+                     </div>
+diff --git a/src-ui/src/app/components/admin/trash/trash.component.ts b/src-ui/src/app/components/admin/trash/trash.component.ts
+index b407ad7d660c190fe016ca522c9e0035a34566be..ef6725dba56ad95e6f7b042bb9f1ac70293e5e19 100644
+--- a/src-ui/src/app/components/admin/trash/trash.component.ts
++++ b/src-ui/src/app/components/admin/trash/trash.component.ts
+@@ -1,4 +1,4 @@
+-import { Component, OnDestroy, inject, signal } from '@angular/core'
++import { Component, OnDestroy, computed, inject, signal } from '@angular/core'
+ import { FormsModule, ReactiveFormsModule } from '@angular/forms'
+ import { Router } from '@angular/router'
+ import {
+@@ -10,6 +10,7 @@ import { takeUntil, tap } from 'rxjs'
+ import { BootstrapIconComponent } from 'src/app/components/common/bootstrap-icon/bootstrap-icon.component'
+ import { Document } from 'src/app/data/document'
+ import { SETTINGS_KEYS } from 'src/app/data/ui-settings'
++import { PermissionsService } from 'src/app/services/permissions.service'
+ import { SettingsService } from 'src/app/services/settings.service'
+ import { ToastLevel, ToastService } from 'src/app/services/toast.service'
+ import { TrashService } from 'src/app/services/trash.service'
+@@ -41,6 +42,7 @@ export class TrashComponent
+   private modalService = inject(NgbModal)
+   private settingsService = inject(SettingsService)
+   private router = inject(Router)
++  private permissionsService = inject(PermissionsService)
+   private readonly emptyTrashDelaySetting =
+     this.settingsService.getSignal<number>(SETTINGS_KEYS.EMPTY_TRASH_DELAY)
+ 
+@@ -50,6 +52,23 @@ export class TrashComponent
+   readonly page = signal(1)
+   readonly totalDocuments = signal<number>(undefined)
+ 
++  // Documents shared with delete permissions can be restored, but only the
++  // owner can permanently delete them
++  readonly ownsAllSelected = computed(() =>
++    this.documentsInTrash()
++      .filter((d) => this.selectedDocuments().has(d.id))
++      .every((d) => this.ownsDocument(d))
++  )
++  readonly ownsAllListed = computed(() =>
++    this.documentsInTrash().every((d) => this.ownsDocument(d))
++  )
++  // The user's own documents may also be on another page
++  readonly mayOwnDocuments = computed(
++    () =>
++      this.documentsInTrash().some((d) => this.ownsDocument(d)) ||
++      this.totalDocuments() > this.documentsInTrash().length
++  )
++
+   constructor() {
+     super()
+     this.reload()
+@@ -72,6 +91,10 @@ export class TrashComponent
+       })
+   }
+ 
++  ownsDocument(document: Document): boolean {
++    return this.permissionsService.currentUserOwnsObject(document)
++  }
++
+   delete(document: Document) {
+     let modal = this.modalService.open(ConfirmDialogComponent, {
+       backdrop: 'static',
+@@ -113,7 +136,9 @@ export class TrashComponent
+     modal.componentInstance.title = $localize`Confirm delete`
+     modal.componentInstance.messageBold = documents
+       ? $localize`This operation will permanently delete the selected documents.`
+-      : $localize`This operation will permanently delete all documents in the trash.`
++      : this.ownsAllListed()
++        ? $localize`This operation will permanently delete all documents in the trash.`
++        : $localize`This operation will permanently delete all of your own documents in the trash.`
+     modal.componentInstance.message = $localize`This operation cannot be undone.`
+     modal.componentInstance.btnClass = 'btn-danger'
+     modal.componentInstance.btnCaption = $localize`Delete`
 diff --git a/src-ui/src/app/components/common/confirm-dialog/merge-confirm-dialog/merge-confirm-dialog.component.html b/src-ui/src/app/components/common/confirm-dialog/merge-confirm-dialog/merge-confirm-dialog.component.html
 index bc30485f61eda2e9c216c8d8c6e1e4f001646608..30db14a4959e86592f72af14e1c022e697abb23f 100644
 --- a/src-ui/src/app/components/common/confirm-dialog/merge-confirm-dialog/merge-confirm-dialog.component.html
@@ -1776,18 +1885,20 @@ index fb4572422e83b0aabe12426077f4ccca25110018..ccd5f345200a2cbda043438e19a4c150
          ]
          read_only_fields = ["created", "updated"]
 diff --git a/src/documents/views.py b/src/documents/views.py
-index 929e56364db7c84162ba5b6f847e0120b7865b20..347563eb2abc042bcf83b37e754872e92b81c9a6 100644
+index 929e56364db7c84162ba5b6f847e0120b7865b20..45787cb9c03cfa7a179c096082480b550fe1f6c7 100644
 --- a/src/documents/views.py
 +++ b/src/documents/views.py
-@@ -186,6 +186,7 @@ from documents.permissions import TrashPermissions
+@@ -185,7 +185,9 @@ from documents.permissions import PaperlessObjectPermissions
+ from documents.permissions import TrashPermissions
  from documents.permissions import ViewDocumentsPermissions
  from documents.permissions import ViewOcrTemplatesPermissions
++from documents.permissions import annotate_authorizing_fields
  from documents.permissions import annotate_document_count_for_related_queryset
 +from documents.permissions import delete_permissions_enabled
  from documents.permissions import get_document_count_filter_for_user
  from documents.permissions import get_permission_grantees
  from documents.permissions import has_document_operation_permissions
-@@ -646,6 +647,11 @@ class TagViewSet(PermissionsAwareDocumentCountMixin, ModelViewSet[Tag]):
+@@ -646,6 +648,11 @@ class TagViewSet(PermissionsAwareDocumentCountMixin, ModelViewSet[Tag]):
          context["document_count_filter"] = self.get_document_count_filter()
          if hasattr(self, "_children_map"):
              context["children_map"] = self._children_map
@@ -1799,7 +1910,7 @@ index 929e56364db7c84162ba5b6f847e0120b7865b20..347563eb2abc042bcf83b37e754872e9
          return context
  
      def list(self, request, *args, **kwargs):
-@@ -657,7 +663,8 @@ class TagViewSet(PermissionsAwareDocumentCountMixin, ModelViewSet[Tag]):
+@@ -657,7 +664,8 @@ class TagViewSet(PermissionsAwareDocumentCountMixin, ModelViewSet[Tag]):
          queryset = queryset.order_by(*ordering)
  
          all_tags = list(queryset)
@@ -1809,7 +1920,7 @@ index 929e56364db7c84162ba5b6f847e0120b7865b20..347563eb2abc042bcf83b37e754872e9
  
          if descendant_pks:
              user = getattr(getattr(self, "request", None), "user", None)
-@@ -4356,6 +4363,8 @@ class UiSettingsView(GenericAPIView[Any]):
+@@ -4356,6 +4364,8 @@ class UiSettingsView(GenericAPIView[Any]):
  
          ui_settings["email_enabled"] = settings.EMAIL_ENABLED
  
@@ -1818,7 +1929,7 @@ index 929e56364db7c84162ba5b6f847e0120b7865b20..347563eb2abc042bcf83b37e754872e9
          ai_config = AIConfig()
  
          ui_settings["ai_enabled"] = ai_config.ai_enabled
-@@ -5362,13 +5371,14 @@ class BulkEditObjectsView(PassUserMixin):
+@@ -5362,13 +5372,14 @@ class BulkEditObjectsView(PassUserMixin):
  
          if not user.is_superuser:
              perm = f"documents.{perm_codename}"
@@ -1839,18 +1950,35 @@ index 929e56364db7c84162ba5b6f847e0120b7865b20..347563eb2abc042bcf83b37e754872e9
  
              if not has_perms:
                  return HttpResponseForbidden("Insufficient permissions")
-@@ -5922,7 +5932,10 @@ class TrashView(ListModelMixin, PassUserMixin):
+@@ -5922,7 +5933,10 @@ class TrashView(ListModelMixin, PassUserMixin):
      serializer_class = TrashSerializer
  
      class _TrashPermittedObjectsFilter(PermittedObjectsFilter):
 -        include_granted = False
-+        # Lists what post() allows the user to restore or permanently delete, so
-+        # being able to view a document is not enough to see it in the trash
++        # Lists what post() allows the user to restore, so being able to view a
++        # document is not enough to see it in the trash
 +        perm_codename = "delete_document"
 +        include_deleted = True
          parent_field = "root_document"
  
      filter_backends = (_TrashPermittedObjectsFilter,)
+@@ -5963,6 +5977,16 @@ class TrashView(ListModelMixin, PassUserMixin):
+         ).exists():
+             return HttpResponseForbidden("Insufficient permissions")
+         action = serializer.validated_data.get("action")
++        if action == "empty" and not request.user.is_superuser:
++            # Delete permissions only move documents to the trash, removing them
++            # for good is up to the owner of the document or, for a version, its root
++            owned = annotate_authorizing_fields(docs, "root_document").filter(
++                Q(authorizing_owner=request.user.pk)
++                | Q(authorizing_owner__isnull=True),
++            )
++            if doc_ids is not None and owned.count() != docs.count():
++                return HttpResponseForbidden("Insufficient permissions")
++            docs = owned
+         if action == "restore":
+             restored = list(self.get_queryset().filter(id__in=doc_ids))
+             if len(restored) != len(doc_ids):
 diff --git a/src/documents/workflows/mutations.py b/src/documents/workflows/mutations.py
 index 1291b2d649328321ae310e079a075e9ff5eec92f..86a583a5fa1a8fb145a108a521cdaf2ba7667cc5 100644
 --- a/src/documents/workflows/mutations.py

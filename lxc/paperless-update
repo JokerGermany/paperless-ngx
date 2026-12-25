@@ -33,11 +33,24 @@ vorhanden() {
   esac
 }
 
+# Liegt hier schon die Fassung des Pakets, die auf GitHub steht?
+geholt() {
+  local datei hier dort
+  datei="$(name "$1").tar.gz.sha256"
+  dort="$(curl -fsSL --retry 3 "$(adresse "$1").sha256")" ||
+    abbruch "GitHub ist nicht erreichbar. Nichts geändert."
+  hier="$(cat "$ABLAGE/$1/$datei" 2>/dev/null || true)"
+  [[ "$hier" == "$dort" ]]
+}
+
 # Lädt und prüft das Paket, bevor irgendetwas an Paperless geändert wird
 holen() {
   local ziel="$ABLAGE/$1" datei
   datei="$(name "$1").tar.gz"
-  [[ ! -d "$ziel" ]] || return 0
+  if [[ -d "$ziel" ]]; then
+    if geholt "$1"; then return 0; fi
+    find "$ziel" -delete # frühere Fassung
+  fi
   echo "Lade Paket für $1 ..."
   mkdir -p "$ABLAGE"
   # Erst nach bestandener Prüfung unter dem endgültigen Namen ablegen
@@ -63,7 +76,8 @@ ALT="$(installiert)"
 case "$*" in
 "" | "--pruefen") ;;
 "--entfernen" | "--entfernen --mit-rechten")
-  holen "$ALT"
+  # Mit dem Paket, das eingespielt ist, auch wenn es inzwischen ein neueres gibt
+  [[ -d "$ABLAGE/$ALT" ]] || holen "$ALT"
   exec "$ABLAGE/$ALT/$(name "$ALT")/install.sh" "$@"
   ;;
 *) abbruch "Aufruf: $0 [--pruefen | --entfernen [--mit-rechten]]" ;;
@@ -89,8 +103,11 @@ else
 fi
 
 if [[ "$ALT" == "$NEU" ]] && eingespielt; then
-  echo "Alles aktuell."
-  exit 0
+  if geholt "$NEU"; then
+    echo "Alles aktuell."
+    exit 0
+  fi
+  echo "Es gibt eine neue Fassung der Löschberechtigungen."
 fi
 [[ -z "$*" ]] || {
   echo "Zum Aktualisieren: $0"

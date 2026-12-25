@@ -4,6 +4,7 @@
 
 Unofficial extension for [Paperless-ngx](https://github.com/paperless-ngx/paperless-ngx): in addition to "View" and
 "Edit", you can grant "Delete" permissions for individual documents, tags, etc. Delete includes edit and view.
+Users with delete permissions can move documents to the trash and restore them, but not delete them permanently.
 
 For every new Paperless-ngx release, this branch automatically builds a package for the
 [LXC from the Proxmox community scripts](https://community-scripts.org/scripts?q=paperless&preview=paperless-ngx) with
@@ -30,7 +31,7 @@ chmod +x /usr/local/bin/paperless-update
 
 From then on, always run `paperless-update` instead of `update`. It only starts the community scripts' update if the
 package for the new version is already available, and installs the package afterwards. `paperless-update --pruefen` only
-checks and changes nothing.
+checks and changes nothing. If there is a new build of the package for the installed version, it installs that as well.
 
 Enable the feature under **Application Configuration → General Settings → Enable Delete Permissions**. This setting and
 all granted permissions are kept across updates.

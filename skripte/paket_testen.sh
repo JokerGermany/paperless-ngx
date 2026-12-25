@@ -181,10 +181,24 @@ node "$WURZEL/skripte/oberflaeche_testen.mjs" "$URL" "$DOKUMENT" "$BAU/quelle/sr
 erwarte "Dokument abrufen" "$(api ben GET "/api/documents/$DOKUMENT/")" 200
 erwarte "user_can_delete" "$(feld '["user_can_delete"]')" True
 erwarte "mit Löschrecht: Löschen erlaubt" "$(api ben DELETE "/api/documents/$DOKUMENT/")" 204
+erwarte "endgültig löschen verboten" "$(api ben POST /api/trash/ "{\"documents\": [$DOKUMENT], \"action\": \"empty\"}")" 403
+erwarte "Papierkorb leeren trifft nur Eigenes" "$(api ben POST /api/trash/ '{"action": "empty"}')" 200
 erwarte "Wiederherstellen aus dem Papierkorb" "$(api ben POST /api/trash/ "{\"documents\": [$DOKUMENT], \"action\": \"restore\"}")" 200
 WORKFLOW="{\"name\": \"Test\", \"order\": 1, \"triggers\": [{\"type\": 1, \"sources\": [1], \"filter_filename\": \"*\"}], \"actions\": [{\"type\": 1, \"assign_title\": \"x\", \"assign_delete_users\": [$DORA]}]}"
 erwarte "Workflow mit Löschrecht anlegen" "$(api admin POST /api/workflows/ "$WORKFLOW")" 201
 WORKFLOW_ID="$(feld '["id"]')"
+
+schritt "Andere Fassung derselben Version ersetzt die eingespielte"
+cp -a "$PAKET" "$ARBEIT/andere"
+echo "# andere Fassung" >>"$ARBEIT/andere/files/src/documents/views.py"
+(cd "$ARBEIT/andere/files" && xargs -d '\n' sha256sum <../dateien.txt >../neu.sha256)
+"$ARBEIT/andere/install.sh"
+warten
+erwarte "Fassung ersetzt" "$(tail -n 1 "$APP/src/documents/views.py")" "# andere Fassung"
+"$PAKET/install.sh"
+warten
+erwarte "Konfiguration lesen" "$(api admin GET /api/config/)" 200
+erwarte "Schalter ist noch an" "$(feld '[0]["delete_permissions_enabled"]')" True
 
 schritt "Offizielles Update ersetzt die Programmdateien"
 systemctl stop

@@ -15,6 +15,7 @@ ORIGINALE="$SICHERUNG/$VERSION"
 MERKMAL="$APP/src/documents/migrations/0032_workflowaction_assign_delete_groups_and_more.py"
 DIENSTE=(paperless-consumer paperless-webserver paperless-scheduler paperless-task-queue)
 PY="$APP/.venv/bin/python"
+FRUEHER=""
 
 abbruch() {
   echo "FEHLER: $*" >&2
@@ -49,6 +50,30 @@ neue_einspielen() {
   done <"$HIER/dateien.txt"
 }
 
+# Sammelt die Originale aller Dateien, die dieses Paket ersetzt. Ist schon eine
+# Fassung eingespielt, stammen sie aus deren Sicherung.
+originale_sichern() {
+  local f von
+  while read -r _ f; do
+    von="$APP/$f"
+    if [[ -e "$MERKMAL" ]]; then
+      if [[ -f "$ORIGINALE/$f" ]]; then continue; fi
+      # So legte das erste Paket seine Sicherung ab
+      if [[ -f "$SICHERUNG/files/$f" ]]; then von="$SICHERUNG/files/$f"; fi
+    fi
+    mkdir -p "$ORIGINALE/$(dirname "$f")" && cp -p "$von" "$ORIGINALE/$f" || return 1
+  done <"$HIER/original.sha256"
+  stimmt "$ORIGINALE" "$HIER/original.sha256"
+}
+
+# Dateien, die nur eine frühere Fassung ersetzt hat, kommen zurück ins Original
+altes_zurueck() {
+  local f
+  while read -r f; do
+    grep -qxF "$f" "$HIER/dateien.txt" || cp -p "$ORIGINALE/$f" "$APP/$f" || return 1
+  done < <(cd "$ORIGINALE" && find . -type f -printf '%P\n')
+}
+
 originale_zurueck() {
   local f
   while read -r f; do
@@ -65,11 +90,11 @@ originale_zurueck() {
 rueckgaengig() {
   set +e
   trap '' HUP INT TERM
-  echo "FEHLER beim Einspielen, stelle den vorherigen Stand wieder her ..." >&2
+  echo "FEHLER beim Einspielen, stelle das Original wieder her ..." >&2
   # Gab es die Tabellen schon vorher, bleiben sie samt Einstellungen erhalten
   if originale_zurueck && { [[ "$SCHEMA_VORHER" == ja ]] || datenbank bereinigen; }; then
     starten
-    echo "Der vorherige Stand läuft wieder." >&2
+    echo "Paperless läuft wieder im Original${FRUEHER:+, vorerst ohne Löschberechtigungen}." >&2
   else
     echo "Wiederherstellung unvollständig, die Dienste bleiben gestoppt. Sicherung: $SICHERUNG" >&2
   fi
@@ -77,7 +102,7 @@ rueckgaengig() {
 }
 
 einspielen() {
-  local f installiert dump
+  local installiert dump
   if stimmt "$APP" "$HIER/neu.sha256"; then
     echo "Bereits eingespielt."
     return
@@ -85,14 +110,19 @@ einspielen() {
   installiert="$(sed -n 's/^__version__.*(\(.*\)).*/\1/p' "$APP/src/paperless/version.py" | tr -d ' ' | tr ',' '.')"
   [[ "$installiert" == "$VERSION" ]] ||
     abbruch "Installiert ist Paperless ${installiert:-?}, dieses Paket ist für $VERSION. Nichts geändert."
-  [[ ! -e "$MERKMAL" ]] ||
-    abbruch "Es ist schon eine andere Fassung eingespielt. Bitte zuerst mit deren install.sh --entfernen zurücksetzen."
-  stimmt "$APP" "$HIER/original.sha256" ||
-    abbruch "Die Dateien unter $APP entsprechen nicht dem Original von $VERSION. Nichts geändert."
-  SCHEMA_VORHER="$(datenbank schema)" || abbruch "Kein Zugriff auf die Datenbank. Nichts geändert."
-
   mkdir -p "$SICHERUNG"
   chmod 700 "$SICHERUNG"
+  if [[ -e "$MERKMAL" ]]; then
+    FRUEHER=ja
+    echo "Eine frühere Fassung ist eingespielt und wird ersetzt."
+    originale_sichern ||
+      abbruch "Zur eingespielten Fassung fehlen die gesicherten Originale unter $SICHERUNG. Nichts geändert."
+  else
+    stimmt "$APP" "$HIER/original.sha256" ||
+      abbruch "Die Dateien unter $APP entsprechen nicht dem Original von $VERSION. Nichts geändert."
+  fi
+  SCHEMA_VORHER="$(datenbank schema)" || abbruch "Kein Zugriff auf die Datenbank. Nichts geändert."
+
   dump="$SICHERUNG/datenbank-$(date +%Y%m%d-%H%M%S).dump"
   stoppen
   echo "Sichere Datenbank nach $dump ..."
@@ -100,19 +130,14 @@ einspielen() {
     starten
     abbruch "Die Datenbanksicherung ist fehlgeschlagen. Nichts geändert."
   }
-  while read -r f; do
-    if [[ -f "$APP/$f" ]]; then
-      mkdir -p "$ORIGINALE/$(dirname "$f")" && cp -p "$APP/$f" "$ORIGINALE/$f"
-    fi
-  done <"$HIER/dateien.txt" || true
-  stimmt "$ORIGINALE" "$HIER/original.sha256" || {
+  originale_sichern || {
     starten
     abbruch "Die Dateisicherung ist fehlgeschlagen. Nichts geändert."
   }
 
   trap rueckgaengig HUP INT TERM
   echo "Spiele Dateien ein ..."
-  { neue_einspielen && manage migrate --skip-checks && datenbank absichern; } || rueckgaengig
+  { altes_zurueck && neue_einspielen && manage migrate --skip-checks && datenbank absichern; } || rueckgaengig
   trap - HUP INT TERM
   starten
 
@@ -126,12 +151,10 @@ einspielen() {
 entfernen() {
   local mit_rechten="${1:-}" rest
   if [[ -e "$MERKMAL" ]]; then
-    stimmt "$APP" "$HIER/neu.sha256" ||
-      abbruch "Eingespielt ist eine andere Fassung als dieses Paket. Bitte deren install.sh verwenden. Nichts geändert."
-    stimmt "$ORIGINALE" "$HIER/original.sha256" ||
+    originale_sichern ||
       abbruch "Die Sicherung $ORIGINALE fehlt oder ist unvollständig. Nichts geändert."
     stoppen
-    originale_zurueck ||
+    { altes_zurueck && originale_zurueck; } ||
       abbruch "Wiederherstellung unvollständig, die Dienste bleiben gestoppt. Sicherung: $SICHERUNG"
   else
     echo "Die Programmdateien sind schon im Original, nur die Datenbank wird bereinigt."

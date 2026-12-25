@@ -1,13 +1,14 @@
-From 5d7ea5cc912520c9f0a8c4e40ffd38b9efbfb2e6 Mon Sep 17 00:00:00 2001
+From e53827d8f6bf3402c238e36d8891a952419ac035 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Mon, 21 Dec 2026 23:09:48 +0100
-Subject: [PATCH 2/2] Tests for object-level delete permissions
+Date: Fri, 25 Dec 2026 14:53:38 +0100
+Subject: [PATCH] Tests for object-level delete permissions
 
 Separate from the feature, because upstream changes its test files often.
 
 This change was written by Claude, an AI assistant.
 ---
  .../admin/settings/settings.component.spec.ts |   30 +-
+ .../admin/trash/trash.component.spec.ts       |   46 +
  .../merge-confirm-dialog.component.spec.ts    |   26 +
  .../edit-dialog/edit-dialog.component.spec.ts |   20 +
  .../workflow-edit-dialog.component.spec.ts    |   45 +
@@ -25,11 +26,11 @@ This change was written by Claude, an AI assistant.
  src/documents/tests/test_api_app_config.py    |    1 +
  src/documents/tests/test_api_uisettings.py    |    2 +
  src/documents/tests/test_consumer.py          |   22 +
- .../tests/test_delete_permissions.py          | 1159 +++++++++++++++++
+ .../tests/test_delete_permissions.py          | 1232 +++++++++++++++++
  .../test_permission_filtering_security.py     |   44 +-
  src/documents/tests/test_tag_hierarchy.py     |   21 +-
  src/paperless_mail/tests/test_api.py          |   17 +
- 22 files changed, 1670 insertions(+), 22 deletions(-)
+ 23 files changed, 1789 insertions(+), 22 deletions(-)
  create mode 100644 src/documents/tests/test_delete_permissions.py
 
 diff --git a/src-ui/src/app/components/admin/settings/settings.component.spec.ts b/src-ui/src/app/components/admin/settings/settings.component.spec.ts
@@ -80,6 +81,68 @@ index 66f2a046216e3de56f923604ded1b7a39b41264a..b122680e6fc5f561eb5cb81508301694
    it('should offer reload if settings changes require', () => {
      const reloadSpy = jest
        .spyOn(navUtils, 'locationReload')
+diff --git a/src-ui/src/app/components/admin/trash/trash.component.spec.ts b/src-ui/src/app/components/admin/trash/trash.component.spec.ts
+index abe000de26d0c80ec9d393e7cbe63dd925688322..b702b941ca65b4acc27fe5e155c78748933b78a4 100644
+--- a/src-ui/src/app/components/admin/trash/trash.component.spec.ts
++++ b/src-ui/src/app/components/admin/trash/trash.component.spec.ts
+@@ -10,6 +10,8 @@ import {
+   NgbPopoverModule,
+ } from '@ng-bootstrap/ng-bootstrap'
+ import { of, throwError } from 'rxjs'
++import { User } from 'src/app/data/user'
++import { PermissionsService } from 'src/app/services/permissions.service'
+ import { ToastService } from 'src/app/services/toast.service'
+ import { TrashService } from 'src/app/services/trash.service'
+ import { ConfirmDialogComponent } from '../../common/confirm-dialog/confirm-dialog.component'
+@@ -222,4 +224,48 @@ describe('TrashComponent', () => {
+       component.getDaysRemaining({ deleted_at: tenDaysAgo })
+     ).toBeGreaterThan(0) // 10 days ago but depends on month
+   })
++
++  it('should only allow the owner to permanently delete documents', () => {
++    const permissionsService = TestBed.inject(PermissionsService)
++    permissionsService.initialize([], { id: 2, is_superuser: false } as User)
++    const [own, shared] = [
++      { ...documentsInTrash[0], owner: 2 },
++      { ...documentsInTrash[1], owner: 3 },
++    ]
++    const load = (results, count = results.length) => {
++      jest
++        .spyOn(trashService, 'getTrash')
++        .mockReturnValue(of({ count, all: [], results }))
++      component.reload()
++      fixture.detectChanges()
++    }
++    const disabled = (selector: string) =>
++      fixture.debugElement
++        .queryAll(By.css(selector))
++        .map((b) => b.nativeElement.disabled)
++    const header = 'pngx-page-header .btn-outline-danger'
++    let modal
++    modalService.activeInstances.subscribe((m) => (modal = m.at(-1)))
++
++    load([own, shared])
++    expect(disabled('td .btn-outline-danger')).toEqual([false, true])
++    expect(disabled('td .btn-outline-secondary')).toEqual([false, false])
++    component.toggleSelected(own)
++    fixture.detectChanges()
++    expect(disabled(header)).toEqual([false, false])
++    component.toggleSelected(shared)
++    fixture.detectChanges()
++    expect(disabled(header)).toEqual([true, false])
++    component.emptyTrash()
++    expect(modal.componentInstance.messageBold).toContain('your own')
++    modal.close()
++
++    load([shared])
++    expect(disabled(header)).toEqual([true, true])
++    load([shared], 30)
++    expect(disabled(header)).toEqual([true, false])
++    load([own])
++    component.emptyTrash()
++    expect(modal.componentInstance.messageBold).not.toContain('your own')
++  })
+ })
 diff --git a/src-ui/src/app/components/common/confirm-dialog/merge-confirm-dialog/merge-confirm-dialog.component.spec.ts b/src-ui/src/app/components/common/confirm-dialog/merge-confirm-dialog/merge-confirm-dialog.component.spec.ts
 index 49774449ac569869c238d1eb92447eb7e5b8799a..c43bd6451ebd159472496b4a7ccd1cdd3d99ca2c 100644
 --- a/src-ui/src/app/components/common/confirm-dialog/merge-confirm-dialog/merge-confirm-dialog.component.spec.ts
@@ -777,10 +840,10 @@ index 4c1679d619ec98332b1f8e01220679d29b973556..73a6b5244b251f333bb9751ef3a2a5d3
          GIVEN:
 diff --git a/src/documents/tests/test_delete_permissions.py b/src/documents/tests/test_delete_permissions.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..8355969f884a37e35876f4be0ce00eae045b32a6
+index 0000000000000000000000000000000000000000..b3fdc795d222a7b64ea4161830e92b9e8bf59784
 --- /dev/null
 +++ b/src/documents/tests/test_delete_permissions.py
-@@ -0,0 +1,1159 @@
+@@ -0,0 +1,1232 @@
 +"""
 +Object-level delete permissions, see PAPERLESS_DELETE_PERMISSIONS_ENABLED.
 +
@@ -1587,7 +1650,7 @@ index 0000000000000000000000000000000000000000..8355969f884a37e35876f4be0ce00eae
 +        )
 +
 +    @pytest.mark.parametrize("action", ["restore", "empty"])
-+    def test_shared_document_can_be_restored_or_deleted(
++    def test_shared_document_can_only_be_restored(
 +        self,
 +        rest_api_client: APIClient,
 +        owner: User,
@@ -1607,17 +1670,88 @@ index 0000000000000000000000000000000000000000..8355969f884a37e35876f4be0ce00eae
 +            format="json",
 +        )
 +
++        restored = enabled and action == "restore"
 +        assert response.status_code == (
-+            HTTPStatus.OK if enabled else HTTPStatus.FORBIDDEN
++            HTTPStatus.OK if restored else HTTPStatus.FORBIDDEN
 +        )
-+        if not enabled:
-+            assert Document.deleted_objects.filter(pk=document.pk).exists()
-+        elif action == "restore":
-+            assert Document.objects.filter(pk=document.pk).exists()
-+        else:
-+            assert not Document.global_objects.filter(pk=document.pk).exists()
++        assert Document.objects.filter(pk=document.pk).exists() is restored
++        assert Document.deleted_objects.filter(pk=document.pk).exists() is not restored
 +
-+    def test_empty_only_deletes_what_is_listed(
++    def test_version_can_only_be_deleted_permanently_by_owner_of_root(
++        self,
++        rest_api_client: APIClient,
++        owner: User,
++        user: User,
++        *,
++        enabled: bool,
++    ) -> None:
++        root = DocumentFactory(owner=owner)
++        version = DocumentFactory(root_document=root, version_index=1, owner=user)
++        share(root, user, "delete")
++        version.delete()
++
++        for requester, expected in (
++            (user, HTTPStatus.FORBIDDEN),
++            (owner, HTTPStatus.OK),
++        ):
++            rest_api_client.force_authenticate(user=requester)
++            response = rest_api_client.post(
++                "/api/trash/",
++                {"documents": [version.pk], "action": "empty"},
++                format="json",
++            )
++            assert response.status_code == expected
++
++        assert not Document.global_objects.filter(pk=version.pk).exists()
++
++    def test_own_and_shared_documents_are_not_deleted_together(
++        self,
++        rest_api_client: APIClient,
++        owner: User,
++        user: User,
++        *,
++        enabled: bool,
++    ) -> None:
++        shared = DocumentFactory(owner=owner)
++        own = DocumentFactory(owner=user)
++        share(shared, user, "delete")
++        for document in (shared, own):
++            document.delete()
++        rest_api_client.force_authenticate(user=user)
++
++        response = rest_api_client.post(
++            "/api/trash/",
++            {"documents": [shared.pk, own.pk], "action": "empty"},
++            format="json",
++        )
++
++        assert response.status_code == HTTPStatus.FORBIDDEN
++        assert Document.deleted_objects.count() == 2
++
++    @pytest.mark.parametrize("explicit", [True, False])
++    def test_superuser_can_permanently_delete_everything(
++        self,
++        rest_api_client: APIClient,
++        admin_user: User,
++        owner: User,
++        *,
++        enabled: bool,
++        explicit: bool,
++    ) -> None:
++        document = DocumentFactory(owner=owner)
++        document.delete()
++        rest_api_client.force_authenticate(user=admin_user)
++
++        response = rest_api_client.post(
++            "/api/trash/",
++            {"action": "empty"} | ({"documents": [document.pk]} if explicit else {}),
++            format="json",
++        )
++
++        assert response.status_code == HTTPStatus.OK
++        assert not Document.global_objects.exists()
++
++    def test_empty_only_deletes_own_documents(
 +        self,
 +        rest_api_client: APIClient,
 +        owner: User,
@@ -1628,9 +1762,10 @@ index 0000000000000000000000000000000000000000..8355969f884a37e35876f4be0ce00eae
 +        changeable = DocumentFactory(owner=owner)
 +        deletable = DocumentFactory(owner=owner)
 +        own = DocumentFactory(owner=user)
++        unowned = DocumentFactory(owner=None)
 +        share(changeable, user, "change")
 +        share(deletable, user, "delete")
-+        for document in (changeable, deletable, own):
++        for document in (changeable, deletable, own, unowned):
 +            document.delete()
 +        rest_api_client.force_authenticate(user=user)
 +
@@ -1641,9 +1776,10 @@ index 0000000000000000000000000000000000000000..8355969f884a37e35876f4be0ce00eae
 +        )
 +
 +        assert response.status_code == HTTPStatus.OK
-+        assert set(Document.deleted_objects.values_list("pk", flat=True)) == (
-+            {changeable.pk} if enabled else {changeable.pk, deletable.pk}
-+        )
++        assert set(Document.deleted_objects.values_list("pk", flat=True)) == {
++            changeable.pk,
++            deletable.pk,
++        }
 +
 +
 +class TestWorkflows:

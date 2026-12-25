@@ -4,7 +4,8 @@
 
 Inoffizielle Erweiterung für [Paperless-ngx](https://github.com/paperless-ngx/paperless-ngx): Neben „Anzeigen“ und
 „Bearbeiten“ lässt sich auch „Löschen“ für einzelne Dokumente, Tags usw. vergeben. Löschen schließt Bearbeiten und
-Anzeigen ein.
+Anzeigen ein. Wer nur das Löschrecht hat, kann Dokumente in den Papierkorb legen und wiederherstellen, aber nicht
+endgültig löschen.
 
 Dieser Branch baut zu jedem neuen Paperless-Release automatisch ein Paket für den
 [LXC der Proxmox-Community-Scripts](https://community-scripts.org/scripts?q=paperless&preview=paperless-ngx) mit
@@ -29,6 +30,7 @@ chmod +x /usr/local/bin/paperless-update
 
 Danach statt `update` immer `paperless-update` aufrufen. Es startet das Update der Community-Scripts nur, wenn das Paket
 für die neue Version schon da ist, und spielt es anschließend ein. `paperless-update --pruefen` sieht nur nach.
+Gibt es für die installierte Version eine neue Fassung des Pakets, spielt es auch diese ein.
 
 Der Schalter steht unter **Konfiguration → Allgemeine Einstellungen → Löschberechtigungen aktivieren**. Er und alle
 vergebenen Rechte bleiben über Updates hinweg erhalten.
