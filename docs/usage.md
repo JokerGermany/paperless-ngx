@@ -474,7 +474,7 @@ other users and groups permission to delete individual objects.
 - As with view and edit permissions, users additionally need the corresponding [global permissions](#global-permissions),
   e.g. _Edit_ and _Delete_ for Documents.
 - Users with delete permissions for a document can delete it and its versions, including by merging documents and deleting the originals.
-  They also see it in the [trash](#document-trash), from which they can restore or permanently delete it.
+  They also see it in the [trash](#document-trash), from which they can restore it. Only the owner can permanently delete it.
 - Everything else that is limited to the owner, such as changing permissions, still is.
 
 If delete permissions are disabled again, the ones that have already been granted no longer have any effect. They are kept,

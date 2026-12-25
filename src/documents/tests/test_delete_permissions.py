@@ -804,7 +804,7 @@ class TestTrash:
         )
 
     @pytest.mark.parametrize("action", ["restore", "empty"])
-    def test_shared_document_can_be_restored_or_deleted(
+    def test_shared_document_can_only_be_restored(
         self,
         rest_api_client: APIClient,
         owner: User,
@@ -824,17 +824,88 @@ class TestTrash:
             format="json",
         )
 
+        restored = enabled and action == "restore"
         assert response.status_code == (
-            HTTPStatus.OK if enabled else HTTPStatus.FORBIDDEN
+            HTTPStatus.OK if restored else HTTPStatus.FORBIDDEN
         )
-        if not enabled:
-            assert Document.deleted_objects.filter(pk=document.pk).exists()
-        elif action == "restore":
-            assert Document.objects.filter(pk=document.pk).exists()
-        else:
-            assert not Document.global_objects.filter(pk=document.pk).exists()
+        assert Document.objects.filter(pk=document.pk).exists() is restored
+        assert Document.deleted_objects.filter(pk=document.pk).exists() is not restored
 
-    def test_empty_only_deletes_what_is_listed(
+    def test_version_can_only_be_deleted_permanently_by_owner_of_root(
+        self,
+        rest_api_client: APIClient,
+        owner: User,
+        user: User,
+        *,
+        enabled: bool,
+    ) -> None:
+        root = DocumentFactory(owner=owner)
+        version = DocumentFactory(root_document=root, version_index=1, owner=user)
+        share(root, user, "delete")
+        version.delete()
+
+        for requester, expected in (
+            (user, HTTPStatus.FORBIDDEN),
+            (owner, HTTPStatus.OK),
+        ):
+            rest_api_client.force_authenticate(user=requester)
+            response = rest_api_client.post(
+                "/api/trash/",
+                {"documents": [version.pk], "action": "empty"},
+                format="json",
+            )
+            assert response.status_code == expected
+
+        assert not Document.global_objects.filter(pk=version.pk).exists()
+
+    def test_own_and_shared_documents_are_not_deleted_together(
+        self,
+        rest_api_client: APIClient,
+        owner: User,
+        user: User,
+        *,
+        enabled: bool,
+    ) -> None:
+        shared = DocumentFactory(owner=owner)
+        own = DocumentFactory(owner=user)
+        share(shared, user, "delete")
+        for document in (shared, own):
+            document.delete()
+        rest_api_client.force_authenticate(user=user)
+
+        response = rest_api_client.post(
+            "/api/trash/",
+            {"documents": [shared.pk, own.pk], "action": "empty"},
+            format="json",
+        )
+
+        assert response.status_code == HTTPStatus.FORBIDDEN
+        assert Document.deleted_objects.count() == 2
+
+    @pytest.mark.parametrize("explicit", [True, False])
+    def test_superuser_can_permanently_delete_everything(
+        self,
+        rest_api_client: APIClient,
+        admin_user: User,
+        owner: User,
+        *,
+        enabled: bool,
+        explicit: bool,
+    ) -> None:
+        document = DocumentFactory(owner=owner)
+        document.delete()
+        rest_api_client.force_authenticate(user=admin_user)
+
+        response = rest_api_client.post(
+            "/api/trash/",
+            {"action": "empty"} | ({"documents": [document.pk]} if explicit else {}),
+            format="json",
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert not Document.global_objects.exists()
+
+    def test_empty_only_deletes_own_documents(
         self,
         rest_api_client: APIClient,
         owner: User,
@@ -845,9 +916,10 @@ class TestTrash:
         changeable = DocumentFactory(owner=owner)
         deletable = DocumentFactory(owner=owner)
         own = DocumentFactory(owner=user)
+        unowned = DocumentFactory(owner=None)
         share(changeable, user, "change")
         share(deletable, user, "delete")
-        for document in (changeable, deletable, own):
+        for document in (changeable, deletable, own, unowned):
             document.delete()
         rest_api_client.force_authenticate(user=user)
 
@@ -858,9 +930,10 @@ class TestTrash:
         )
 
         assert response.status_code == HTTPStatus.OK
-        assert set(Document.deleted_objects.values_list("pk", flat=True)) == (
-            {changeable.pk} if enabled else {changeable.pk, deletable.pk}
-        )
+        assert set(Document.deleted_objects.values_list("pk", flat=True)) == {
+            changeable.pk,
+            deletable.pk,
+        }
 
 
 class TestWorkflows:

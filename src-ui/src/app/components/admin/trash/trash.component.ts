@@ -1,4 +1,4 @@
-import { Component, OnDestroy, inject, signal } from '@angular/core'
+import { Component, OnDestroy, computed, inject, signal } from '@angular/core'
 import { FormsModule, ReactiveFormsModule } from '@angular/forms'
 import { Router } from '@angular/router'
 import {
@@ -10,6 +10,7 @@ import { takeUntil, tap } from 'rxjs'
 import { BootstrapIconComponent } from 'src/app/components/common/bootstrap-icon/bootstrap-icon.component'
 import { Document } from 'src/app/data/document'
 import { SETTINGS_KEYS } from 'src/app/data/ui-settings'
+import { PermissionsService } from 'src/app/services/permissions.service'
 import { SettingsService } from 'src/app/services/settings.service'
 import { ToastLevel, ToastService } from 'src/app/services/toast.service'
 import { TrashService } from 'src/app/services/trash.service'
@@ -41,6 +42,7 @@ export class TrashComponent
   private modalService = inject(NgbModal)
   private settingsService = inject(SettingsService)
   private router = inject(Router)
+  private permissionsService = inject(PermissionsService)
   private readonly emptyTrashDelaySetting =
     this.settingsService.getSignal<number>(SETTINGS_KEYS.EMPTY_TRASH_DELAY)
 
@@ -49,6 +51,23 @@ export class TrashComponent
   readonly allToggled = signal(false)
   readonly page = signal(1)
   readonly totalDocuments = signal<number>(undefined)
+
+  // Documents shared with delete permissions can be restored, but only the
+  // owner can permanently delete them
+  readonly ownsAllSelected = computed(() =>
+    this.documentsInTrash()
+      .filter((d) => this.selectedDocuments().has(d.id))
+      .every((d) => this.ownsDocument(d))
+  )
+  readonly ownsAllListed = computed(() =>
+    this.documentsInTrash().every((d) => this.ownsDocument(d))
+  )
+  // The user's own documents may also be on another page
+  readonly mayOwnDocuments = computed(
+    () =>
+      this.documentsInTrash().some((d) => this.ownsDocument(d)) ||
+      this.totalDocuments() > this.documentsInTrash().length
+  )
 
   constructor() {
     super()
@@ -70,6 +89,10 @@ export class TrashComponent
       .subscribe(() => {
         this.show.set(true)
       })
+  }
+
+  ownsDocument(document: Document): boolean {
+    return this.permissionsService.currentUserOwnsObject(document)
   }
 
   delete(document: Document) {
@@ -113,7 +136,9 @@ export class TrashComponent
     modal.componentInstance.title = $localize`Confirm delete`
     modal.componentInstance.messageBold = documents
       ? $localize`This operation will permanently delete the selected documents.`
-      : $localize`This operation will permanently delete all documents in the trash.`
+      : this.ownsAllListed()
+        ? $localize`This operation will permanently delete all documents in the trash.`
+        : $localize`This operation will permanently delete all of your own documents in the trash.`
     modal.componentInstance.message = $localize`This operation cannot be undone.`
     modal.componentInstance.btnClass = 'btn-danger'
     modal.componentInstance.btnCaption = $localize`Delete`

@@ -185,6 +185,7 @@ from documents.permissions import PaperlessObjectPermissions
 from documents.permissions import TrashPermissions
 from documents.permissions import ViewDocumentsPermissions
 from documents.permissions import ViewOcrTemplatesPermissions
+from documents.permissions import annotate_authorizing_fields
 from documents.permissions import annotate_document_count_for_related_queryset
 from documents.permissions import delete_permissions_enabled
 from documents.permissions import get_document_count_filter_for_user
@@ -5932,8 +5933,8 @@ class TrashView(ListModelMixin, PassUserMixin):
     serializer_class = TrashSerializer
 
     class _TrashPermittedObjectsFilter(PermittedObjectsFilter):
-        # Lists what post() allows the user to restore or permanently delete, so
-        # being able to view a document is not enough to see it in the trash
+        # Lists what post() allows the user to restore, so being able to view a
+        # document is not enough to see it in the trash
         perm_codename = "delete_document"
         include_deleted = True
         parent_field = "root_document"
@@ -5976,6 +5977,16 @@ class TrashView(ListModelMixin, PassUserMixin):
         ).exists():
             return HttpResponseForbidden("Insufficient permissions")
         action = serializer.validated_data.get("action")
+        if action == "empty" and not request.user.is_superuser:
+            # Delete permissions only move documents to the trash, removing them
+            # for good is up to the owner of the document or, for a version, its root
+            owned = annotate_authorizing_fields(docs, "root_document").filter(
+                Q(authorizing_owner=request.user.pk)
+                | Q(authorizing_owner__isnull=True),
+            )
+            if doc_ids is not None and owned.count() != docs.count():
+                return HttpResponseForbidden("Insufficient permissions")
+            docs = owned
         if action == "restore":
             restored = list(self.get_queryset().filter(id__in=doc_ids))
             if len(restored) != len(doc_ids):

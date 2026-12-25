@@ -10,6 +10,8 @@ import {
   NgbPopoverModule,
 } from '@ng-bootstrap/ng-bootstrap'
 import { of, throwError } from 'rxjs'
+import { User } from 'src/app/data/user'
+import { PermissionsService } from 'src/app/services/permissions.service'
 import { ToastService } from 'src/app/services/toast.service'
 import { TrashService } from 'src/app/services/trash.service'
 import { ConfirmDialogComponent } from '../../common/confirm-dialog/confirm-dialog.component'
@@ -221,5 +223,49 @@ describe('TrashComponent', () => {
     expect(
       component.getDaysRemaining({ deleted_at: tenDaysAgo })
     ).toBeGreaterThan(0) // 10 days ago but depends on month
+  })
+
+  it('should only allow the owner to permanently delete documents', () => {
+    const permissionsService = TestBed.inject(PermissionsService)
+    permissionsService.initialize([], { id: 2, is_superuser: false } as User)
+    const [own, shared] = [
+      { ...documentsInTrash[0], owner: 2 },
+      { ...documentsInTrash[1], owner: 3 },
+    ]
+    const load = (results, count = results.length) => {
+      jest
+        .spyOn(trashService, 'getTrash')
+        .mockReturnValue(of({ count, all: [], results }))
+      component.reload()
+      fixture.detectChanges()
+    }
+    const disabled = (selector: string) =>
+      fixture.debugElement
+        .queryAll(By.css(selector))
+        .map((b) => b.nativeElement.disabled)
+    const header = 'pngx-page-header .btn-outline-danger'
+    let modal
+    modalService.activeInstances.subscribe((m) => (modal = m.at(-1)))
+
+    load([own, shared])
+    expect(disabled('td .btn-outline-danger')).toEqual([false, true])
+    expect(disabled('td .btn-outline-secondary')).toEqual([false, false])
+    component.toggleSelected(own)
+    fixture.detectChanges()
+    expect(disabled(header)).toEqual([false, false])
+    component.toggleSelected(shared)
+    fixture.detectChanges()
+    expect(disabled(header)).toEqual([true, false])
+    component.emptyTrash()
+    expect(modal.componentInstance.messageBold).toContain('your own')
+    modal.close()
+
+    load([shared])
+    expect(disabled(header)).toEqual([true, true])
+    load([shared], 30)
+    expect(disabled(header)).toEqual([true, false])
+    load([own])
+    component.emptyTrash()
+    expect(modal.componentInstance.messageBold).not.toContain('your own')
   })
 })
