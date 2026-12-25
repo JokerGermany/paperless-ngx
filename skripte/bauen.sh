@@ -45,6 +45,14 @@ fi
 if ! git -c user.name=bau -c user.email=bau@localhost am --3way "$WURZEL/patches/programm.patch"; then
   abbruch "Der Patch passt nicht mehr auf v$VERSION. Konflikte in: $(git diff --name-only --diff-filter=U | paste -sd' ')"
 fi
+# Diese Liste wurde nach v3.6.3 komplett umgebaut. Zu ändern ist darin nur, wer
+# löschen darf, das geht unabhängig vom Aufbau.
+OCR_LISTE=src-ui/src/app/components/manage/ocr-templates/ocr-templates.component.html
+grep -q 'permissionsService\.currentUserOwnsObject(template)' "$OCR_LISTE" ||
+  abbruch "In $OCR_LISTE von v$VERSION ist die Prüfung zum Löschen nicht mehr zu finden."
+sed -i 's/permissionsService\.currentUserOwnsObject(template)/userCanDelete(template)/g' "$OCR_LISTE"
+git add "$OCR_LISTE"
+git -c user.name=bau -c user.email=bau@localhost commit -q --amend --no-edit
 # Seine Testdateien baut Paperless oft um. Passt eine nicht mehr, entfällt nur sie:
 # Was wichtig ist, prüfen auch test_delete_permissions.py und paket_testen.sh.
 TESTDATEIEN=()

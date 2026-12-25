@@ -854,28 +854,6 @@ index f329d1351a6ee959af376999284b344f4623232e..1be935268619e3c3623245cc8b5c51b9
            },
          }
      this.initialState = this.editorState()
-diff --git a/src-ui/src/app/components/manage/ocr-templates/ocr-templates.component.html b/src-ui/src/app/components/manage/ocr-templates/ocr-templates.component.html
-index 4d2c8a321cc8e0df74c84ae70fe69da3bc568c41..422b5b8e77f3befa8fd8bdeaa04bc43b40e659e2 100644
---- a/src-ui/src/app/components/manage/ocr-templates/ocr-templates.component.html
-+++ b/src-ui/src/app/components/manage/ocr-templates/ocr-templates.component.html
-@@ -51,7 +51,7 @@
-               </button>
-               <div ngbDropdownMenu aria-labelledby="actionsMenuMobile{{template.id}}">
-                 <button (click)="editTemplate(template)" [disabled]="!userCanEdit(template)" *pngxIfPermissions="{ action: PermissionAction.Change, type: PermissionType.OcrTemplate }" ngbDropdownItem i18n>Edit</button>
--                <button (click)="deleteTemplate(template)" [disabled]="!permissionsService.currentUserOwnsObject(template)" *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.OcrTemplate }" ngbDropdownItem i18n>Delete</button>
-+                <button (click)="deleteTemplate(template)" [disabled]="!userCanDelete(template)" *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.OcrTemplate }" ngbDropdownItem i18n>Delete</button>
-               </div>
-             </div>
-           </div>
-@@ -60,7 +60,7 @@
-               <button *pngxIfPermissions="{ action: PermissionAction.Change, type: PermissionType.OcrTemplate }" [disabled]="!userCanEdit(template)" class="btn btn-sm btn-outline-secondary" type="button" (click)="editTemplate(template)">
-                 <pngx-bs-icon width="1em" height="1em" name="pencil" class="me-1"></pngx-bs-icon><ng-container i18n>Edit</ng-container>
-               </button>
--              <button *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.OcrTemplate }" [disabled]="!permissionsService.currentUserOwnsObject(template)" class="btn btn-sm btn-outline-danger" type="button" (click)="deleteTemplate(template)">
-+              <button *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.OcrTemplate }" [disabled]="!userCanDelete(template)" class="btn btn-sm btn-outline-danger" type="button" (click)="deleteTemplate(template)">
-                 <pngx-bs-icon width="1em" height="1em" name="trash" class="me-1"></pngx-bs-icon><ng-container i18n>Delete</ng-container>
-               </button>
-             </div>
 diff --git a/src-ui/src/app/components/manage/ocr-templates/ocr-templates.component.ts b/src-ui/src/app/components/manage/ocr-templates/ocr-templates.component.ts
 index d41eb8bfc5d411b81f74e2099169996d98fbdad8..f9538a5ca29e11401ec2c1f43e2bdf45ee67da67 100644
 --- a/src-ui/src/app/components/manage/ocr-templates/ocr-templates.component.ts
